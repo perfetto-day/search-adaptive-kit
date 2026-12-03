@@ -298,7 +298,7 @@ def check():
         assert 'Greys(wash: active, hover: hover, tile: tile, pinLive: pin)' in first['AdaptiveChrome.swift'].decode()
         assert 'washOnTile: active' not in first['AdaptiveChrome.swift'].decode()
         assert 'shade: AdaptiveChrome.parse(shade)' in first['Tab.swift'].decode()
-        assert 'Search Adaptive v0.8.1' in first['Tab.swift'].decode()
+        assert 'Search Adaptive v0.9' in first['Tab.swift'].decode()
         assert 'AdaptiveSettingsPanel(browser: browser)' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveUpdateSettingsPanel() }' in first['Settings.swift'].decode()

@@ -67,7 +67,9 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/Search" rev-parse HEAD)" = "$PIN"
           echo "Building Search $PIN"
       - name: Apply Search Adaptive patch
-        run: python3 apply_mod.py "$RUNNER_TEMP/Search"
+        run: |
+          python3 apply_mod.py "$RUNNER_TEMP/Search"
+          python3 apply_mod.py "$RUNNER_TEMP/Search"
       - name: Compile patched native macOS app
         working-directory: ${{ runner.temp }}/Search
         run: |

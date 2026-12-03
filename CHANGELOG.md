@@ -1,5 +1,14 @@
 # Search Adaptive Kit — Changelog
 
+## v0.9 — December Search integration
+
+- Adapt Tab navigation, App window and search field, sidebar, tab pills, omnibox placeholder and updater anchors to the December upstream redesign.
+- Preserve native card clipping and use the existing TabBar corner cutouts at the page edge, below the optional toolbar and bookmarks rows.
+- Retain the native Liquid Glass preference for uncolored pages; prefer the adaptive palette when a website color is detected.
+- Pin Search `b93bec5f3b66fa0f78fe417e621ba9fda79e7e00` and reapply the patch in native CI to check idempotence.
+- Native visual behavior needs verification on a Mac.
+
+
 ## v0.8.1 — Reproducible stable upstream builds
 
 - Fix main builds after Search's December UI rewrite by pinning the compatible November 19 upstream commit `04194e9962209a0d3e503188f6288bb117d5faf3`.

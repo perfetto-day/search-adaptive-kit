@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search Adaptive v0.8.1 overlay. Validates all anchors before touching files.
+"""Search Adaptive v0.9 overlay. Validates all anchors before touching files.
 
 Works against a clean upstream checkout; safe to run twice on the same checkout.
 The update script restores the kit's pinned upstream revision first so a new release is never
@@ -28,6 +28,7 @@ def apply(repo: Path, kit: Path) -> None:
     if not design_path.is_file():
         raise RuntimeError(f"Not a Search source tree: missing {design_path}")
     design = design_path.read_text(encoding='utf8')
+    modern_ui = '.modifier(CardClip(card: cardInsets,' in changes['App.swift']
 
     tab = paths['Tab.swift']; s = changes['Tab.swift']
     if 'private let adaptiveChromeRelay' not in s:
@@ -35,7 +36,7 @@ def apply(repo: Path, kit: Path) -> None:
             '    @Published private(set) var cover: NSImage?',
             '''    @Published private(set) var cover: NSImage?
 
-    // Search Adaptive v0.8.1. Only the active Tab's report is drawn in the chrome.
+    // Search Adaptive v0.9. Only the active Tab's report is drawn in the chrome.
     @Published private(set) var adaptiveChromeReport = AdaptiveChromeReport()
     private let adaptiveChromeRelay = AdaptiveChromeRelay()
     private var adaptiveChromeGeneration = 0
@@ -89,7 +90,7 @@ def apply(repo: Path, kit: Path) -> None:
     }
 ''', tab)
         s = one(s,
-            '    func didCommit() {\n        popupGesture.clear()',
+            '    func didCommit() {',
             '''    func didCommit() {
         adaptiveChromeGeneration &+= 1
         adaptiveChromeSnapshots = 0
@@ -102,8 +103,7 @@ def apply(repo: Path, kit: Path) -> None:
             guard let self, self.adaptiveChromeGeneration == generation,
                   !self.adaptiveChromeHasReport else { return }
             self.adaptiveChromeReport = AdaptiveChromeReport()
-        }
-        popupGesture.clear()''', tab)
+        }''', tab)
         s = one(s,
             '        controller.add(dusk, contentWorld: Web.world, name: DuskRelay.name)',
             '''        controller.add(dusk, contentWorld: Web.world, name: DuskRelay.name)
@@ -126,16 +126,33 @@ def apply(repo: Path, kit: Path) -> None:
 
     app = paths['App.swift']; s = changes['App.swift']
     if 'AdaptiveChromeSurface(browser: browser' not in s:
-        s = one(s,
-            '(fullscreenTab != nil ? Color.black : cards ? Palette.frame : Palette.ground)',
-            '''Group {
-                if fullscreenTab != nil { Color.black }
-                else { AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground) }
-            }''', app)
-        s = one(s,
-            '            Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true))',
-            """            Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true))
-                .modifier(AdaptiveChromeSearchContext(browser: browser))""", app)
+        if modern_ui:
+            # Search now has native glass and home-theme grounds. Preserve
+            # those branches; only tint the normal page/window surface.
+            s = one(s,
+                '                cards ? Palette.frame : Palette.ground',
+                '                AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)', app)
+            s = one(s,
+                '            Omnibox(browser: browser, over: true, high: browser.prefs.fieldOnWindow)',
+                '''            Omnibox(browser: browser, over: true, high: browser.prefs.fieldOnWindow)
+                .modifier(AdaptiveChromeSearchContext(browser: browser))''', app)
+            s = one(s,
+                '''                Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true),
+                        high: browser.prefs.newTabFieldHigh && (browser.active?.isBlank ?? true))''',
+                '''                Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true),
+                        high: browser.prefs.newTabFieldHigh && (browser.active?.isBlank ?? true))
+                    .modifier(AdaptiveChromeSearchContext(browser: browser))''', app)
+        else:
+            s = one(s,
+                '(fullscreenTab != nil ? Color.black : cards ? Palette.frame : Palette.ground)',
+                '''Group {
+                    if fullscreenTab != nil { Color.black }
+                    else { AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground) }
+                }''', app)
+            s = one(s,
+                '            Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true))',
+                """            Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true))
+                    .modifier(AdaptiveChromeSearchContext(browser: browser))""", app)
         # Window-level top strip shade is composited above tabs/buttons but
         # before the search field. A TabBar-only overlay missed native chrome.
         s = one(s,
@@ -150,14 +167,15 @@ def apply(repo: Path, kit: Path) -> None:
             .overlay { field }""", app)
         # Add a second clip around the *whole* stage, not just its WKWebView.
         # This also masks SwiftUI reader/cover overlays, without any border.
-        s = one(s,
-            '''            stage
+        if not modern_ui:
+            s = one(s,
+                '''            stage
                 .modifier(CardEdge(on: cards && !browser.prefs.splitView))''',
-            """            stage
-                .modifier(CardEdge(on: cards && !browser.prefs.splitView))
-                .clipShape(AdaptiveChromePageCorners(radius:
-                    AdaptiveChrome.roundedTop && !cards && !browser.prefs.sidebar && browser.activeSplit == nil && fullscreenTab == nil
-                    ? Metrics.cardRadius : 0))""", app)
+                """            stage
+                    .modifier(CardEdge(on: cards && !browser.prefs.splitView))
+                    .clipShape(AdaptiveChromePageCorners(radius:
+                        AdaptiveChrome.roundedTop && !cards && !browser.prefs.sidebar && browser.activeSplit == nil && fullscreenTab == nil
+                        ? Metrics.cardRadius : 0))""", app)
         changes['App.swift'] = s
     # Search's TabBar is explicitly drawn *after* the stage in the window's
     # ZStack (and above AppKit's WKWebView compositor). Anchor corner cutouts
@@ -177,8 +195,13 @@ def apply(repo: Path, kit: Path) -> None:
                         }
                     }
                     .transition(.move(edge: .top).combined(with: .opacity))''', app)
+        if modern_ui:
+            # The new toolbar/bookmarks rows can lie between tabs and the
+            # page. Anchor to the actual edge below these rows.
+            s = one(s, '                                .offset(y: Metrics.cardRadius)',
+                '                                .offset(y: Metrics.cardRadius + toolbarHeight + (barShown ? BookmarksBar.height : 0))', app)
         changes['App.swift'] = s
-    if 'topCornersOnly: AdaptiveChrome.roundedTop' not in s:
+    if not modern_ui and 'topCornersOnly: AdaptiveChrome.roundedTop' not in s:
         s = one(s,
             'Page(tab: tab, corner: cards ? Metrics.cardRadius : 0, browser: browser)',
             '''Page(tab: tab,
@@ -191,7 +214,7 @@ def apply(repo: Path, kit: Path) -> None:
     # Preserve the card's four-corner behavior and round only the top corners
     # of an edge-to-edge page beneath the horizontal tab bar.
     stage = paths['Stage.swift']; s = changes['Stage.swift']
-    if 'topCornersOnly: Bool' not in s:
+    if not modern_ui and 'topCornersOnly: Bool' not in s:
         s = one(s,
             '    var corner: CGFloat = 0\n    /// The window, for a tab showing',
             '    var corner: CGFloat = 0\n    var topCornersOnly: Bool = false\n    /// The window, for a tab showing', stage)
@@ -273,18 +296,24 @@ def apply(repo: Path, kit: Path) -> None:
             s = one(s, split_ground,
                 '''                AdaptiveChromeSurface(browser: browser, fallback: onFrame ? Palette.frame : Palette.ground)
                 if landing { greys.hover }''', side)
+        elif modern_ui:
+            s = one(s,
+                '                    onFrame ? Palette.frame : Palette.ground',
+                '                    AdaptiveChromeSurface(browser: browser, fallback: onFrame ? Palette.frame : Palette.ground)', side)
         else:
             raise RuntimeError('Side.swift: unknown sidebar ground / landing structure')
-        s = one(s,
-            'if !onFrame { Rectangle().fill(Palette.hairline).frame(width: 1) }',
-            'if !onFrame && !AdaptiveChrome.enabled { Rectangle().fill(Palette.hairline).frame(width: 1) }', side)
+        if modern_ui:
+            s = one(s,
+                '            if !onFrame || (browser.homeBehindChrome && !browser.folded) {',
+                '            if (!onFrame || (browser.homeBehindChrome && !browser.folded)) && !AdaptiveChrome.enabled {', side)
+        else:
+            s = one(s,
+                'if !onFrame { Rectangle().fill(Palette.hairline).frame(width: 1) }',
+                'if !onFrame && !AdaptiveChrome.enabled { Rectangle().fill(Palette.hairline).frame(width: 1) }', side)
         # The row's ink should follow the same palette as its greys (not Search's neutral ink).
-        anchor = '''private struct SideRow: View, Equatable {
-    @Environment(\\.greys) private var greys'''
+        anchor = 'private struct SideRow: View, Equatable {'
         s = one(s, anchor,
-            '''private struct SideRow: View, Equatable {
-    @Environment(\\.adaptiveChromePalette) private var adaptive
-    @Environment(\\.greys) private var greys''', side)
+            anchor + '\n    @Environment(\\.adaptiveChromePalette) private var adaptive', side)
         old_row = '''    private var colour: Color {
         if live { return Palette.ink }
         let colour = hovering ? Palette.ink.opacity(0.7) : Palette.muted
@@ -314,6 +343,17 @@ def apply(repo: Path, kit: Path) -> None:
         let colour = hovering ? ink.opacity(0.7) : (adaptive?.muted ?? greys.muted)
         return putAway ? colour.opacity(0.45) : colour
     }''', side)
+        elif modern_ui:
+            s = one(s,
+                '''    private var ink: Color {
+        if live || prefs.highContrastText { return Palette.ink }
+        return hovering ? Palette.ink.opacity(0.7) : greys.muted
+    }''',
+                '''    private var ink: Color {
+        let ink = adaptive?.ink ?? Palette.ink
+        if live || prefs.highContrastText { return ink }
+        return hovering ? ink.opacity(0.7) : (adaptive?.muted ?? greys.muted)
+    }''', side)
         else:
             raise RuntimeError('Side.swift: unknown SideRow colour structure')
         # Shared toolbar Door (back/forward/reload, bookmarks) also needs
@@ -321,9 +361,10 @@ def apply(repo: Path, kit: Path) -> None:
         s = one(s,
             'struct Door: View {\n    @Environment(\\.greys) private var greys',
             'struct Door: View {\n    @Environment(\\.adaptiveChromePalette) private var adaptive\n    @Environment(\\.greys) private var greys', side)
+        door_muted = 'greys.muted' if modern_ui else 'Palette.muted'
         s = one(s,
-            '                .foregroundStyle(on ? Palette.ink : (hovering ? Palette.ink.opacity(0.7) : Palette.muted))',
-            '                .foregroundStyle(on ? (adaptive?.ink ?? Palette.ink) : (hovering ? (adaptive?.ink ?? Palette.ink).opacity(0.7) : (adaptive?.muted ?? Palette.muted)))', side)
+            f'                .foregroundStyle(on ? Palette.ink : (hovering ? Palette.ink.opacity(0.7) : {door_muted}))',
+            f'                .foregroundStyle(on ? (adaptive?.ink ?? Palette.ink) : (hovering ? (adaptive?.ink ?? Palette.ink).opacity(0.7) : (adaptive?.muted ?? {door_muted})))', side)
         # Sidebar action buttons share the tint too.
         s = one(s,
             'struct Quiet: View {\n    @Environment(\\.greys) private var greys',
@@ -366,7 +407,8 @@ def apply(repo: Path, kit: Path) -> None:
         start = s.index('private struct TabPill: View, Equatable {')
         end = s.index('/// The address, inside its own tab.', start)
         pill = s[start:end]
-        if 'Rectangle().fill(pinned ? greys.pinLive : greys.wash)' in pill:
+        if ('Rectangle().fill(pinned ? greys.pinLive : greys.wash)' in pill or
+                'Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : greys.wash))' in pill):
             # Current Search uses @Environment(\.greys) for pill backgrounds.
             # AdaptiveChromeStyle already provides a tinted Greys instance;
             # don't replace these fills with different colors or break reading
@@ -425,9 +467,14 @@ struct Omnibox: View {
             '''        .allowsHitTesting(browser.fieldShowing)
         .environment(\\.adaptiveChromePalette, actualAdaptive)
         .environment(\\.colorScheme, actualAdaptive.map { $0.dark ? ColorScheme.dark : .light } ?? inheritedScheme)''', omnibox)
-        s = one(s,
-            '                        .fill(Palette.ground.opacity(0.74))',
-            '                        .fill(actualAdaptive?.searchScrim ?? Palette.ground.opacity(0.74))', omnibox)
+        if modern_ui:
+            s = one(s,
+                '                        .fill(Palette.ground.opacity(browser.prefs.fieldHidesPage ? 1 : 0.74))',
+                '                        .fill(browser.prefs.fieldHidesPage ? (actualAdaptive?.background ?? Palette.ground) : (actualAdaptive?.searchScrim ?? Palette.ground.opacity(0.74)))', omnibox)
+        else:
+            s = one(s,
+                '                        .fill(Palette.ground.opacity(0.74))',
+                '                        .fill(actualAdaptive?.searchScrim ?? Palette.ground.opacity(0.74))', omnibox)
         s = one(s,
             '                        .fill(Palette.ground)',
             '                        .fill(actualAdaptive?.searchField ?? Palette.ground)', omnibox)
@@ -442,13 +489,15 @@ struct Omnibox: View {
             'struct AddressField: NSViewRepresentable {\n    @Environment(\\.adaptiveChromePalette) private var adaptive', omnibox)
         s = one(s, '        field.textColor = Palette.NS.ink',
             '        field.textColor = adaptive?.inkNS ?? Palette.NS.ink', omnibox)
-        s = one(s, '    private static func placeholder(_ words: String) -> NSAttributedString {',
-            '    private static func placeholder(_ words: String, ink: NSColor? = nil) -> NSAttributedString {', omnibox)
+        placeholder_args = 'words, size: size' if modern_ui else 'words'
+        placeholder_decl = '_ words: String, size: CGFloat' if modern_ui else '_ words: String'
+        s = one(s, f'    private static func placeholder({placeholder_decl}) -> NSAttributedString {{',
+            f'    private static func placeholder({placeholder_decl}, ink: NSColor? = nil) -> NSAttributedString {{', omnibox)
         s = one(s, '                .foregroundColor: NSColor(Palette.ink.opacity(0.3)),',
             '                .foregroundColor: ink?.withAlphaComponent(0.42) ?? NSColor(Palette.ink.opacity(0.3)),', omnibox)
-        if s.count('Self.placeholder(words)') != 2:
+        if s.count(f'Self.placeholder({placeholder_args})') != 2:
             raise RuntimeError('Omnibox.swift: expected two placeholder call sites')
-        s = s.replace('Self.placeholder(words)', 'Self.placeholder(words, ink: adaptive?.inkNS)')
+        s = s.replace(f'Self.placeholder({placeholder_args})', f'Self.placeholder({placeholder_args}, ink: adaptive?.inkNS)')
         s = one(s, '        let coordinator = context.coordinator\n        coordinator.browser = browser',
             '        let coordinator = context.coordinator\n        field.textColor = adaptive?.inkNS ?? Palette.NS.ink\n        coordinator.browser = browser', omnibox)
         # Search suggestions and site chip also need readable hue-aware ink.
@@ -496,15 +545,14 @@ struct Omnibox: View {
             '    private func checkIfDue() {',
             '    private func checkIfDue() {\n        if AdaptiveChrome.installed && !AdaptiveChrome.updateChecksEnabled { return }', updater)
         s = one(s,
-            '            done(found)\n            guard !installsOnItsOwn else { take(found); return }',
+            '            done(found)',
             '''            done(found)
             if AdaptiveChrome.installed {
                 if case .waiting(let known) = stage, known == found { return }
                 stage = .waiting(found)
                 say?("Search \\(found.version) is available — check for a compatible Search Adaptive update")
                 return
-            }
-            guard !installsOnItsOwn else { take(found); return }''', updater)
+            }''', updater)
         s = one(s,
             '    func checkByHand() {',
             '''    func checkByHand() {
@@ -562,6 +610,19 @@ struct Omnibox: View {
     else:
         raise RuntimeError('Design.swift: unknown Greys palette signature')
 
+    if modern_ui:
+        # Do not let Search's new Liquid Glass tab material cover a detected
+        # site palette. It remains enabled as configured on uncolored pages.
+        chrome_source = module_sources['AdaptiveChrome.swift']
+        chrome_source = one(chrome_source,
+            'struct AdaptiveChromeStyle: ViewModifier {',
+            'struct AdaptiveChromeStyle: ViewModifier {\n    @Environment(\\.liquidTabs) private var inheritedLiquid', design_path)
+        chrome_source = one(chrome_source,
+            '            .environment(\\.greys, live.palette?.greys ?? greys)',
+            '''            .environment(\\.greys, live.palette?.greys ?? greys)
+            .environment(\\.liquidTabs, live.palette == nil ? inheritedLiquid : false)''', design_path)
+        module_sources['AdaptiveChrome.swift'] = chrome_source
+
     # All anchors and upstream palette signatures passed. Write only changed
     # files, so a repeated patch is deterministic and doesn't reset mtimes.
     for name, content in changes.items():
@@ -572,7 +633,7 @@ struct Omnibox: View {
         target = root / name
         if not target.is_file() or target.read_text(encoding='utf8') != content:
             target.write_text(content, encoding='utf8')
-    print('Applied Search Adaptive Chrome v0.8.1 (9 integration files + 2 modules).')
+    print('Applied Search Adaptive Chrome v0.9 (9 integration files + 2 modules).')
     print('Enable before launch: defaults write com.officecommun.search adaptive.chrome.enabled -bool true')
 
 
