@@ -56,8 +56,16 @@ jobs:
         run: |
           xcodebuild -version
           xcrun swift --version
-      - name: Clone upstream Search
-        run: git clone --depth 1 https://github.com/driceroland/Search.git "$RUNNER_TEMP/Search"
+      - name: Fetch the kit's pinned upstream revision
+        run: |
+          PIN="$(cat UPSTREAM_REVISION)"
+          [[ "$PIN" =~ ^[0-9a-f]{40}$ ]]
+          git init "$RUNNER_TEMP/Search"
+          git -C "$RUNNER_TEMP/Search" remote add origin https://github.com/driceroland/Search.git
+          git -C "$RUNNER_TEMP/Search" fetch --depth 1 origin "$PIN"
+          git -C "$RUNNER_TEMP/Search" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/Search" rev-parse HEAD)" = "$PIN"
+          echo "Building Search $PIN"
       - name: Apply Search Adaptive patch
         run: python3 apply_mod.py "$RUNNER_TEMP/Search"
       - name: Compile patched native macOS app
