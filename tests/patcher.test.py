@@ -16,6 +16,11 @@ SOURCES = {
         popupGesture.clear()
     }
     @Published private(set) var cover: NSImage?
+    func show(_ next: InternalPage, stepping: Bool = true) {
+    }
+    func forget() {
+        address = nil
+    }
     void test() {
         controller.add(dusk, contentWorld: Web.world, name: DuskRelay.name)
         add(ScrollRelay.script, .atDocumentEnd, mainFrameOnly: true, in: Web.world)
@@ -57,6 +62,17 @@ struct Quiet: View {
 }
 ''',
 'TabBar.swift': '''struct TabBar: View {
+                        Image(systemName: "plus")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Palette.muted)
+                            .frame(width: 15, height: 15)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 6)
+                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(plussed ? Palette.hover : .clear)
+                            )
         .animation(Motion.settle, value: browser.tabs.map(\\.id))
     }
 
@@ -291,14 +307,24 @@ def check():
         first={p.name:p.read_bytes() for p in src.glob('*.swift')}
         assert 'AdaptiveChromeStyle' in first['Side.swift'].decode()
         assert 'self.tabs.first' in first['Fold.swift'].decode()
-        assert 'actualAdaptive?.searchScrim' in first['Omnibox.swift'].decode()
+        assert 'adaptiveSearchScrim' in first['Omnibox.swift'].decode()
         assert 'AdaptiveChromeLive.shared' in first['Omnibox.swift'].decode()
         assert 'AdaptiveChromeSearchContext' in first['App.swift'].decode()
         assert 'AdaptiveChromePalette' in first['AdaptiveChrome.swift'].decode()
+        chrome = first['AdaptiveChrome.swift'].decode()
+        assert 'Self.remembered' not in chrome
+        assert 'AdaptiveChromeReport.forSurface(' in chrome
+        assert 'launching: browser.launching' in chrome
+        assert 'browser.active === tab' in chrome
+        assert 'resetAdaptiveChromeForNativePage()' in first['Tab.swift'].decode()
+        assert 'AdaptiveChromeNewTabLabel(hovering: plussed)' in first['TabBar.swift'].decode()
+        assert 'adaptive?.hover ?? Palette.hover' in chrome
+        assert 'tab.built === web' in chrome
+        assert 'adaptiveLive.palette ?? adaptive' not in first['Omnibox.swift'].decode()
         assert 'Greys(wash: active, hover: hover, tile: tile, pinLive: pin)' in first['AdaptiveChrome.swift'].decode()
         assert 'washOnTile: active' not in first['AdaptiveChrome.swift'].decode()
         assert 'shade: AdaptiveChrome.parse(shade)' in first['Tab.swift'].decode()
-        assert 'Search Adaptive v0.9' in first['Tab.swift'].decode()
+        assert 'Search Adaptive v0.9.1' in first['Tab.swift'].decode()
         assert 'AdaptiveSettingsPanel(browser: browser)' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveUpdateSettingsPanel() }' in first['Settings.swift'].decode()

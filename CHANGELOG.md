@@ -1,5 +1,12 @@
 # Search Adaptive Kit — Changelog
 
+## v0.9.1 — Tab palette isolation and New Tab button
+
+- Remove browser-wide last-website color caching. Blank tabs, native pages, and the floating New Tab composer use the neutral browser palette; dismissing the composer restores the active site's own report.
+- Reset reports and invalidate pending snapshots when a tab becomes native or blank; ignore messages from detached WebKit views.
+- Make the horizontal New Tab plus glyph and hover background use the same adaptive palette as the tab bar. Keep its original dimensions, hit area and animation.
+- Keep Search pinned to the same 1.0.24 revision. Add Swift policy and patcher regression checks.
+
 ## v0.9 — December Search integration
 
 - Adapt Tab navigation, App window and search field, sidebar, tab pills, omnibox placeholder and updater anchors to the December upstream redesign.

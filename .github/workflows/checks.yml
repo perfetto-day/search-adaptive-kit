@@ -56,6 +56,8 @@ jobs:
         run: |
           xcodebuild -version
           xcrun swift --version
+      - name: Test Swift palette isolation policy
+        run: python3 tests/palette-context.test.py
       - name: Fetch the kit's pinned upstream revision
         run: |
           PIN="$(cat UPSTREAM_REVISION)"
