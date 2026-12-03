@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search Adaptive v0.9 overlay. Validates all anchors before touching files.
+"""Search Adaptive v0.9.1 overlay. Validates all anchors before touching files.
 
 Works against a clean upstream checkout; safe to run twice on the same checkout.
 The update script restores the kit's pinned upstream revision first so a new release is never
@@ -36,7 +36,7 @@ def apply(repo: Path, kit: Path) -> None:
             '    @Published private(set) var cover: NSImage?',
             '''    @Published private(set) var cover: NSImage?
 
-    // Search Adaptive v0.9. Only the active Tab's report is drawn in the chrome.
+    // Search Adaptive v0.9.1. Only the active Tab's report is drawn in the chrome.
     @Published private(set) var adaptiveChromeReport = AdaptiveChromeReport()
     private let adaptiveChromeRelay = AdaptiveChromeRelay()
     private var adaptiveChromeGeneration = 0
@@ -44,7 +44,18 @@ def apply(repo: Path, kit: Path) -> None:
     private var adaptiveChromeSnapshotKey: String?
     private var adaptiveChromeHasReport = false
 
+    private func resetAdaptiveChromeForNativePage() {
+        adaptiveChromeGeneration &+= 1
+        adaptiveChromeSnapshots = 0
+        adaptiveChromeSnapshotKey = nil
+        adaptiveChromeHasReport = false
+        if adaptiveChromeReport != AdaptiveChromeReport() {
+            adaptiveChromeReport = AdaptiveChromeReport()
+        }
+    }
+
     func receiveAdaptiveChrome(_ body: [String: Any]) {
+        guard isWeb, page == nil else { return }
         let proposed = (body["color"] as? String ?? "").lowercased()
         let dim = min(0.85, max(0, body["dim"] as? Double ?? 0))
         let shade = (body["shade"] as? String ?? "#000000").lowercased()
@@ -122,6 +133,13 @@ def apply(repo: Path, kit: Path) -> None:
         controller.removeScriptMessageHandler(forName: AdaptiveChromeRelay.name, contentWorld: .defaultClient)
         Web.release(controller)
         controller.removeAllUserScripts()''', tab)
+        # A tab can become an internal page or blank without changing its ID.
+        # Clear its report and invalidate pending snapshots before it does.
+        s = one(s,
+            '    func show(_ next: InternalPage, stepping: Bool = true) {',
+            '    func show(_ next: InternalPage, stepping: Bool = true) {\n        resetAdaptiveChromeForNativePage()', tab)
+        s = one(s, '    func forget() {\n        address = nil',
+            '    func forget() {\n        resetAdaptiveChromeForNativePage()\n        address = nil', tab)
         changes['Tab.swift'] = s
 
     app = paths['App.swift']; s = changes['App.swift']
@@ -445,20 +463,39 @@ def apply(repo: Path, kit: Path) -> None:
         else:
             raise RuntimeError('TabBar.swift: unknown TabPill ground structure')
         s = s[:start] + pill + s[end:]
+        # Keep the upstream button action, sizing, hover animation and
+        # accessibility. Only move its label into a palette-aware child.
+        s = one(s,
+            '''                        Image(systemName: "plus")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Palette.muted)
+                            .frame(width: 15, height: 15)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 6)
+                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(plussed ? Palette.hover : .clear)
+                            )''',
+            '                        AdaptiveChromeNewTabLabel(hovering: plussed)', bar)
         changes['TabBar.swift'] = s
 
     # Search's native URL panel has its own hard-coded neutral palette and a
     # site-independent white scrim. The search context keeps AppKit text, the
     # SwiftUI field, and the page/topbar shade consistent with the site.
     omnibox = paths['Omnibox.swift']; s = changes['Omnibox.swift']
-    if 'actualAdaptive?.searchScrim' not in s:
+    if 'private var actualAdaptive: AdaptiveChromePalette?' not in s:
         s = one(s, 'struct Omnibox: View {',
             '''@MainActor
 struct Omnibox: View {
     @Environment(\\.adaptiveChromePalette) private var adaptive
     @Environment(\\.colorScheme) private var inheritedScheme
     @ObservedObject private var adaptiveLive: AdaptiveChromeLive
-    private var actualAdaptive: AdaptiveChromePalette? { adaptiveLive.palette ?? adaptive }''', omnibox)
+    private var actualAdaptive: AdaptiveChromePalette? { adaptiveLive.palette }
+    private var adaptiveSearchScrim: Color? {
+        guard AdaptiveChrome.enabled, AdaptiveChrome.searchTint else { return nil }
+        return actualAdaptive?.searchScrim ?? AdaptiveChrome.neutralSearchScrim(inheritedScheme)
+    }''', omnibox)
         s = one(s,
             '        self.typing = browser.typing\n        self.over = over',
             '        self.typing = browser.typing\n        _adaptiveLive = ObservedObject(wrappedValue: AdaptiveChromeLive.shared(for: browser))\n        self.over = over', omnibox)
@@ -470,11 +507,11 @@ struct Omnibox: View {
         if modern_ui:
             s = one(s,
                 '                        .fill(Palette.ground.opacity(browser.prefs.fieldHidesPage ? 1 : 0.74))',
-                '                        .fill(browser.prefs.fieldHidesPage ? (actualAdaptive?.background ?? Palette.ground) : (actualAdaptive?.searchScrim ?? Palette.ground.opacity(0.74)))', omnibox)
+                '                        .fill(browser.prefs.fieldHidesPage ? (actualAdaptive?.background ?? Palette.ground) : (adaptiveSearchScrim ?? Palette.ground.opacity(0.74)))', omnibox)
         else:
             s = one(s,
                 '                        .fill(Palette.ground.opacity(0.74))',
-                '                        .fill(actualAdaptive?.searchScrim ?? Palette.ground.opacity(0.74))', omnibox)
+                '                        .fill(adaptiveSearchScrim ?? Palette.ground.opacity(0.74))', omnibox)
         s = one(s,
             '                        .fill(Palette.ground)',
             '                        .fill(actualAdaptive?.searchField ?? Palette.ground)', omnibox)
@@ -633,7 +670,7 @@ struct Omnibox: View {
         target = root / name
         if not target.is_file() or target.read_text(encoding='utf8') != content:
             target.write_text(content, encoding='utf8')
-    print('Applied Search Adaptive Chrome v0.9 (9 integration files + 2 modules).')
+    print('Applied Search Adaptive Chrome v0.9.1 (9 integration files + 2 modules).')
     print('Enable before launch: defaults write com.officecommun.search adaptive.chrome.enabled -bool true')
 
 

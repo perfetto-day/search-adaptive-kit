@@ -11,12 +11,19 @@ struct AdaptiveChromeReport: Equatable {
     var shade: String = "#000000"
     var source: String = "none"
     var snapshot: Bool = false
+
+    /// A page's report is only valid on that page. Native/blank pages and
+    /// the floating New Tab composer use Search's own neutral appearance.
+    /// No browser-wide "last website" fallback.
+    static func forSurface(_ report: Self, isWeb: Bool, launching: Bool) -> Self {
+        isWeb && !launching ? report : Self()
+    }
 }
 
 @MainActor
 enum AdaptiveChrome {
     static let installed = true // Never install a stock Search binary over our app.
-    static let kitVersion = "v0.9"
+    static let kitVersion = "v0.9.1"
     static let colorTransition: Animation = .easeInOut(duration: 0.24)
     static let settingsKey = "adaptive.chrome.enabled"
     // Notifications about official Search releases are on by default. Never
@@ -29,6 +36,10 @@ enum AdaptiveChrome {
     static var enabled: Bool { AdaptivePreferences.shared.enabled }
     static var searchTint: Bool { AdaptivePreferences.shared.searchTint }
     static var roundedTop: Bool { AdaptivePreferences.shared.roundedTop }
+
+    static func neutralSearchScrim(_ scheme: ColorScheme) -> Color {
+        Color.black.opacity(scheme == .dark ? 0.60 : 0.12)
+    }
 
     nonisolated static func parse(_ hex: String) -> NSColor? {
         guard hex.count == 7, hex.first == "#",
@@ -183,7 +194,6 @@ final class AdaptiveChromeLive: ObservableObject {
         init(_ browser: Browser) { self.browser = browser }
     }
     private static var models: [ObjectIdentifier: (owner: OwnerBox, live: AdaptiveChromeLive)] = [:]
-    private static var remembered: [ObjectIdentifier: AdaptiveChromeReport] = [:]
 
     static func shared(for browser: Browser) -> AdaptiveChromeLive {
         models = models.filter { $0.value.owner.browser != nil }
@@ -206,36 +216,28 @@ final class AdaptiveChromeLive: ObservableObject {
             watched = tab
             browserID = id
         }
-        // Retain only the background: an old modal must NOT continue shading
-        // the new-tab search or the new page.
-        let current = tab?.adaptiveChromeReport ?? AdaptiveChromeReport()
-        if !current.hex.isEmpty {
-            Self.remembered[id] = AdaptiveChromeReport(hex: current.hex, source: "remembered")
-        }
-        let next: AdaptiveChromeReport
-        if !current.hex.isEmpty { next = current }
-        else if browser.fieldShowing, let cached = Self.remembered[id] { next = cached }
-        else { next = current }
-        if report != next { withAnimation(AdaptiveChrome.colorTransition) { report = next } }
+        // Resolve only the *current* page. A new tab has no website color,
+        // even while its floating field is still over the previous page.
+        // On Escape, the same tab's own report is immediately restored.
+        resolve(tab?.adaptiveChromeReport ?? AdaptiveChromeReport(),
+                tab: tab, browser: browser)
 
         if changedTab {
-            subscription = tab?.$adaptiveChromeReport.dropFirst().sink { [weak self, weak browser] next in
-                guard let self, let browser else { return }
-                self.followReport(next, browser: browser)
+            subscription = tab?.$adaptiveChromeReport.dropFirst().sink { [weak self, weak browser, weak tab] next in
+                guard let self, let browser, let tab,
+                      self.watched === tab, browser.active === tab else { return }
+                self.resolve(next, tab: tab, browser: browser)
             }
         }
     }
 
-    private func followReport(_ next: AdaptiveChromeReport, browser: Browser) {
-        let id = ObjectIdentifier(browser)
-        if !next.hex.isEmpty {
-            Self.remembered[id] = AdaptiveChromeReport(hex: next.hex, source: "remembered")
+    private func resolve(_ next: AdaptiveChromeReport, tab: Tab?, browser: Browser) {
+        let resolved = AdaptiveChromeReport.forSurface(
+            next, isWeb: tab?.isWeb == true && tab?.page == nil,
+            launching: browser.launching)
+        if report != resolved {
+            withAnimation(AdaptiveChrome.colorTransition) { report = resolved }
         }
-        let resolved: AdaptiveChromeReport
-        if !next.hex.isEmpty { resolved = next }
-        else if browser.fieldShowing, let cached = Self.remembered[id] { resolved = cached }
-        else { resolved = next }
-        if report != resolved { withAnimation(AdaptiveChrome.colorTransition) { report = resolved } }
     }
 
     var palette: AdaptiveChromePalette? {
@@ -265,6 +267,28 @@ struct AdaptiveChromeSurface: View {
             .onAppear { live.follow(browser.active, browser: browser) }
             .onChange(of: browser.activeID) { _, _ in live.follow(browser.active, browser: browser) }
             .onChange(of: browser.fieldShowing) { _, _ in live.follow(browser.active, browser: browser) }
+            .onChange(of: browser.launching) { _, _ in live.follow(browser.active, browser: browser) }
+    }
+}
+
+// Read the palette *inside* the toolbar modifier's environment. Reading it
+// from TabBar itself would read its parent environment, before our tint.
+struct AdaptiveChromeNewTabLabel: View {
+    @Environment(\.adaptiveChromePalette) private var adaptive
+    let hovering: Bool
+
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(hovering ? (adaptive?.ink ?? Palette.muted) : (adaptive?.muted ?? Palette.muted))
+            .frame(width: 15, height: 15)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 6)
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(hovering ? (adaptive?.hover ?? Palette.hover) : .clear)
+            )
     }
 }
 
@@ -300,8 +324,8 @@ struct AdaptiveChromeStyle: ViewModifier {
             .overlay {
                 // Search already shades the WebView; match that exact tint on
                 // the native chrome too. Keep the overlay mounted for a fade.
-                (live.palette?.searchScrim ?? (inheritedScheme == .dark ? Color.black.opacity(0.60) : Color.white.opacity(0.60)))
-                    .opacity(shadeSearch && options.enabled && options.enabled && options.searchTint && browser.fieldShowing ? 1 : 0)
+                (live.palette?.searchScrim ?? AdaptiveChrome.neutralSearchScrim(inheritedScheme))
+                    .opacity(shadeSearch && options.enabled && options.searchTint && browser.fieldShowing ? 1 : 0)
                     .animation(.easeInOut(duration: 0.20), value: browser.fieldShowing)
                     .allowsHitTesting(false)
             }
@@ -328,6 +352,7 @@ struct AdaptiveChromeStyle: ViewModifier {
             .onAppear { live.follow(browser.active, browser: browser) }
             .onChange(of: browser.activeID) { _, _ in live.follow(browser.active, browser: browser) }
             .onChange(of: browser.fieldShowing) { _, _ in live.follow(browser.active, browser: browser) }
+            .onChange(of: browser.launching) { _, _ in live.follow(browser.active, browser: browser) }
     }
 }
 
@@ -430,7 +455,7 @@ struct AdaptiveChromeTopShade: View {
         ZStack {
             // Search overlays this same tint over only the page when its URL
             // field opens. Match the entire horizontal strip after tab icons.
-            (live.palette?.searchScrim ?? (scheme == .dark ? Color.black.opacity(0.60) : Color.white.opacity(0.60)))
+            (live.palette?.searchScrim ?? AdaptiveChrome.neutralSearchScrim(scheme))
                 .opacity(options.enabled && options.searchTint && browser.fieldShowing ? 1 : 0)
             // PeekLayer darkens the web page by 0.22 but intentionally skips
             // chrome. Reproduce that tint here, including tab labels/buttons.
@@ -442,6 +467,7 @@ struct AdaptiveChromeTopShade: View {
         .allowsHitTesting(false)
         .onAppear { live.follow(browser.active, browser: browser) }
         .onChange(of: browser.activeID) { _, _ in live.follow(browser.active, browser: browser) }
+        .onChange(of: browser.launching) { _, _ in live.follow(browser.active, browser: browser) }
     }
 }
 
@@ -466,6 +492,7 @@ struct AdaptiveChromeSearchContext: ViewModifier {
             .onAppear { live.follow(browser.active, browser: browser) }
             .onChange(of: browser.activeID) { _, _ in live.follow(browser.active, browser: browser) }
             .onChange(of: browser.fieldShowing) { _, _ in live.follow(browser.active, browser: browser) }
+            .onChange(of: browser.launching) { _, _ in live.follow(browser.active, browser: browser) }
     }
 }
 
@@ -476,7 +503,11 @@ final class AdaptiveChromeRelay: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any] else { return }
-        MainActor.assumeIsolated { tab?.receiveAdaptiveChrome(body) }
+        MainActor.assumeIsolated {
+            guard let tab, let web = message.webView, tab.built === web,
+                  tab.isWeb, tab.page == nil else { return }
+            tab.receiveAdaptiveChrome(body)
+        }
     }
 
     static let script = #"""
