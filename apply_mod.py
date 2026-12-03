@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Search Adaptive v0.8 overlay. Validates all anchors before touching files.
+"""Search Adaptive v0.8.1 overlay. Validates all anchors before touching files.
 
 Works against a clean upstream checkout; safe to run twice on the same checkout.
-The update script always restores upstream main first so a new release is never
+The update script restores the kit's pinned upstream revision first so a new release is never
 patched on top of a previous, possibly incompatible, patched source tree.
 """
 from pathlib import Path
@@ -35,7 +35,7 @@ def apply(repo: Path, kit: Path) -> None:
             '    @Published private(set) var cover: NSImage?',
             '''    @Published private(set) var cover: NSImage?
 
-    // Search Adaptive v0.8. Only the active Tab's report is drawn in the chrome.
+    // Search Adaptive v0.8.1. Only the active Tab's report is drawn in the chrome.
     @Published private(set) var adaptiveChromeReport = AdaptiveChromeReport()
     private let adaptiveChromeRelay = AdaptiveChromeRelay()
     private var adaptiveChromeGeneration = 0
@@ -501,7 +501,7 @@ struct Omnibox: View {
             if AdaptiveChrome.installed {
                 if case .waiting(let known) = stage, known == found { return }
                 stage = .waiting(found)
-                say?("Search \\(found.version) is available — rebuild Search Adaptive with update-and-build.sh")
+                say?("Search \\(found.version) is available — check for a compatible Search Adaptive update")
                 return
             }
             guard !installsOnItsOwn else { take(found); return }''', updater)
@@ -509,14 +509,14 @@ struct Omnibox: View {
             '    func checkByHand() {',
             '''    func checkByHand() {
         if AdaptiveChrome.installed, case .waiting(let known) = stage {
-            say?("Search \\(known.version) is available — rebuild with update-and-build.sh")
+            say?("Search \\(known.version) is available — check for a compatible Search Adaptive update")
             return
         }''', updater)
         s = one(s,
             '    func install() {',
             '''    func install() {
         if AdaptiveChrome.installed {
-            say?("Rebuild Search Adaptive using update-and-build.sh to preserve adaptive colors")
+            say?("Check for a compatible Search Adaptive update, then rebuild Search Adaptive")
             return
         }''', updater)
         s = one(s,
@@ -572,7 +572,7 @@ struct Omnibox: View {
         target = root / name
         if not target.is_file() or target.read_text(encoding='utf8') != content:
             target.write_text(content, encoding='utf8')
-    print('Applied Search Adaptive Chrome v0.8 (9 integration files + 2 modules).')
+    print('Applied Search Adaptive Chrome v0.8.1 (9 integration files + 2 modules).')
     print('Enable before launch: defaults write com.officecommun.search adaptive.chrome.enabled -bool true')
 
 

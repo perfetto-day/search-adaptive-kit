@@ -1,5 +1,5 @@
 #!/bin/bash
-# Search Adaptive v0.8: update only the dedicated checkout, patch, build, install.
+# Search Adaptive v0.8.1: update only the dedicated checkout, patch, build, install.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"
 MODE="${1:-install}"
@@ -48,13 +48,35 @@ if [[ "$(git remote get-url origin)" != "https://github.com/driceroland/Search.g
   exit 1
 fi
 
-git fetch origin main
+# A kit release and the upstream revision it was tested against are one unit.
+# Never silently switch the stable build to an untested moving branch.
+PIN_FILE="$KIT/UPSTREAM_REVISION"
+[[ -f "$PIN_FILE" ]] || { echo "Missing UPSTREAM_REVISION; update the kit." >&2; exit 1; }
+PIN="$(cat "$PIN_FILE")"
+[[ "$PIN" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid pinned upstream SHA." >&2; exit 1; }
+case "${SEARCH_ADAPTIVE_UPSTREAM:-stable}" in
+  stable)
+    git fetch origin "$PIN"
+    UPSTREAM="$(git rev-parse 'FETCH_HEAD^{commit}')"
+    [[ "$UPSTREAM" == "$PIN" ]] || { echo "Pinned upstream SHA mismatch." >&2; exit 1; }
+    ;;
+  latest)
+    echo "EXPERIMENTAL: trying untested Search main; a failed patch leaves the installed app intact." >&2
+    git fetch origin main
+    UPSTREAM="$(git rev-parse 'FETCH_HEAD^{commit}')"
+    ;;
+  *)
+    echo "SEARCH_ADAPTIVE_UPSTREAM must be stable or latest." >&2
+    exit 2
+    ;;
+esac
+echo "Search upstream: $UPSTREAM (kit pin: $PIN)"
 git reset --hard HEAD
-git checkout -B adaptive-chrome origin/main
-git reset --hard origin/main
+git checkout -B adaptive-chrome "$UPSTREAM"
+git reset --hard "$UPSTREAM"
 python3 "$KIT/apply_mod.py" "$SOURCE"
 
-echo "Compiling Search Adaptive v0.8 (log: $ROOT/last-build.log)"
+echo "Compiling Search Adaptive v0.8.1 (log: $ROOT/last-build.log)"
 if ! ./build.sh release app 2>&1 | tee "$ROOT/last-build.log"; then
   echo "Build failed. Last log: $ROOT/last-build.log" >&2
   echo "Look for the FIRST compiler error, not follow-up messages." >&2
@@ -100,7 +122,7 @@ if [[ -d "$KIT/.git" ]]; then git -C "$KIT" rev-parse HEAD > "$ROOT/installed-mo
 printf '\nInstalled: %s\n' "$DEST"
 echo "Search Adaptive checks for official Search releases by default, but never replaces its patched binary."
 echo "Disable official release checks: $KIT/toggle-mode.command updates-off"
-echo "To install an upstream update, rerun this build script."
+echo "For upstream updates, pull a newer kit with a tested UPSTREAM_REVISION, then rebuild."
 echo "Enable: $KIT/toggle-mode.command on"
 echo "Debug overlay: $KIT/toggle-mode.command debug-on"
 echo "Launch: open \"$DEST\""

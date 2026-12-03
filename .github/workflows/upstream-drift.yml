@@ -1,0 +1,25 @@
+name: Upstream compatibility probe
+
+on:
+  schedule:
+    - cron: '25 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patch-latest:
+    name: Probe unpinned Search main (not a stable release gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch latest Search
+        run: |
+          git clone --depth 1 https://github.com/driceroland/Search.git "$RUNNER_TEMP/Search"
+          git -C "$RUNNER_TEMP/Search" log -1 --oneline
+          echo "Stable pin: $(cat UPSTREAM_REVISION)"
+      - name: Detect upstream anchor drift
+        run: |
+          python3 apply_mod.py "$RUNNER_TEMP/Search"
+          python3 apply_mod.py "$RUNNER_TEMP/Search"

@@ -1,5 +1,13 @@
 # Search Adaptive Kit — Changelog
 
+## v0.8.1 — Reproducible stable upstream builds
+
+- Fix main builds after Search's December UI rewrite by pinning the compatible November 19 upstream commit `04194e9962209a0d3e503188f6288bb117d5faf3`.
+- CI and the normal build script use the same immutable upstream SHA. The latest upstream remains an explicitly experimental option, not the default.
+- Add a separate scheduled upstream patch-drift probe; it does not gate stable builds or change the pin.
+- Keep upstream release notifications, but direct users to a compatible kit update instead of promising an immediate rebuild of the newest Search.
+- This is a compatibility recovery, not a port to the December Liquid Glass rewrite. New upstream functionality and fixes are not included yet.
+
 ## v0.8 — Updated Search compatibility and GitHub diagnostics
 
 - Work around an upstream Swift compile error in `Fold.swift` (`tabs` captured before its declaration) by explicitly reading `self.tabs`; no behavioral changes.

@@ -23,7 +23,7 @@ Make your browser feel like an extension of the website, not a frame around it.
 
 Search is a fast, minimal, native macOS WebKit browser. This project experiments with a more **seamless** look: the toolbar, sidebar, tabs and search overlay adopt the visible background of the active website.
 
-This is **not** a Chrome / Safari extension. Search's interface is written in SwiftUI, so its native controls must be adapted at source level. Instead of maintaining a complete fork, the kit applies a narrowly scoped patch to an up-to-date upstream checkout and builds a **separate** app.
+This is **not** a Chrome / Safari extension. Search's interface is written in SwiftUI, so its native controls must be adapted at source level. Instead of maintaining a complete fork, the kit applies a narrowly scoped patch to a pinned, tested upstream checkout and builds a **separate** app.
 
 ## What it does
 
@@ -45,12 +45,12 @@ The color detector is heuristic. Complex canvases, videos, gradients, custom ove
 
 **Requirements:** macOS 14+, full **Xcode** (not just Command Line Tools), Git and Python 3. Node.js is optional for the detector tests.
 
-Clone **this** repository. For the v0.8 compatibility fix, select its Pull Request branch before building:
+Clone **this** repository and use the stable kit branch:
 
 ```bash
 git clone https://github.com/perfetto-day/search-adaptive-kit.git
 cd search-adaptive-kit
-git switch feat/v0.8-native-settings-seamless-corners
+git switch main
 ./update-and-build.sh
 ```
 
@@ -72,7 +72,19 @@ git pull --ff-only
 ./update-and-build.sh
 ```
 
-Official Search release **checks and in-app announcements are enabled by default**. The modified app will **not install** official Search binaries automatically because they would erase the adaptive modifications. Rebuild with `./update-and-build.sh` when a release is announced. You can turn background checks off; manual checks remain available.
+Official Search release **checks and in-app announcements are enabled by default**. The modified app will **not install** official Search binaries automatically because they would erase the adaptive modifications. Check for a newer compatible kit release, then rebuild. An upstream announcement does not mean the newest Search commit is compatible. You can turn background checks off; manual checks remain available.
+
+### Pinned upstream (v0.8.1)
+
+The kit now builds the exact Search commit in `UPSTREAM_REVISION` by default, both from Terminal and in-app. The initial compatibility pin is `04194e9` (November 19, 2026); it predates the December upstream UI rewrite. It does **not** contain upstream changes after that commit, including potential security fixes. New pins must pass the native macOS build before being promoted to main. The separate scheduled upstream probe reports patch drift without breaking the stable build.
+
+For development only, try the latest Search with:
+
+```bash
+SEARCH_ADAPTIVE_UPSTREAM=latest ./update-and-build.sh
+```
+
+This bypasses the tested pin, may fail, and should not be used for normal updates. The patcher still stops safely if anchors do not match.
 
 ### In-browser settings & mod updates
 
@@ -130,7 +142,7 @@ The tests cover patch application and JavaScript color heuristics. GitHub Action
 
 ## Project status
 
-**Experimental v0.8** — an independent prototype, not a signed, verified browser release. Expect rough edges. The separate app may use Search's existing application identity and profile settings: back up your browser data before the first run. Do not treat this as an isolated browser security profile.
+**Experimental v0.8.1** — an independent prototype, not a signed, verified browser release. Expect rough edges. The separate app may use Search's existing application identity and profile settings: back up your browser data before the first run. Do not treat this as an isolated browser security profile.
 
 Contributions and bug reports are welcome, especially reproducible color mismatches and upstream patch conflicts. See [Contributing](CONTRIBUTING.md).
 
