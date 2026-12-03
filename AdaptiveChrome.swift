@@ -12,18 +12,19 @@ struct AdaptiveChromeReport: Equatable {
     var source: String = "none"
     var snapshot: Bool = false
 
-    /// A page's report is only valid on that page. Native/blank pages and
-    /// the floating New Tab composer use Search's own neutral appearance.
-    /// No browser-wide "last website" fallback.
-    static func forSurface(_ report: Self, isWeb: Bool, launching: Bool) -> Self {
-        isWeb && !launching ? report : Self()
+    /// A report belongs to the actual visible tab, not the floating field.
+    /// Cmd-T over a website has not created a new tab yet: retain that site's
+    /// palette for both the chrome and the omnibox. Actual native/blank tabs
+    /// are neutral. Never fall back to another tab's report.
+    static func forSurface(_ report: Self, isWeb: Bool) -> Self {
+        isWeb ? report : Self()
     }
 }
 
 @MainActor
 enum AdaptiveChrome {
     static let installed = true // Never install a stock Search binary over our app.
-    static let kitVersion = "v0.9.1"
+    static let kitVersion = "v0.9.2"
     static let colorTransition: Animation = .easeInOut(duration: 0.24)
     static let settingsKey = "adaptive.chrome.enabled"
     // Notifications about official Search releases are on by default. Never
@@ -216,9 +217,9 @@ final class AdaptiveChromeLive: ObservableObject {
             watched = tab
             browserID = id
         }
-        // Resolve only the *current* page. A new tab has no website color,
-        // even while its floating field is still over the previous page.
-        // On Escape, the same tab's own report is immediately restored.
+        // Resolve only the *current* visible page. Search's floating Cmd-T
+        // does not change the active tab until navigation is committed.
+        // Opening or closing that field must not reset its palette.
         resolve(tab?.adaptiveChromeReport ?? AdaptiveChromeReport(),
                 tab: tab, browser: browser)
 
@@ -233,8 +234,7 @@ final class AdaptiveChromeLive: ObservableObject {
 
     private func resolve(_ next: AdaptiveChromeReport, tab: Tab?, browser: Browser) {
         let resolved = AdaptiveChromeReport.forSurface(
-            next, isWeb: tab?.isWeb == true && tab?.page == nil,
-            launching: browser.launching)
+            next, isWeb: tab?.isWeb == true && tab?.page == nil)
         if report != resolved {
             withAnimation(AdaptiveChrome.colorTransition) { report = resolved }
         }
@@ -267,7 +267,6 @@ struct AdaptiveChromeSurface: View {
             .onAppear { live.follow(browser.active, browser: browser) }
             .onChange(of: browser.activeID) { _, _ in live.follow(browser.active, browser: browser) }
             .onChange(of: browser.fieldShowing) { _, _ in live.follow(browser.active, browser: browser) }
-            .onChange(of: browser.launching) { _, _ in live.follow(browser.active, browser: browser) }
     }
 }
 
@@ -352,7 +351,6 @@ struct AdaptiveChromeStyle: ViewModifier {
             .onAppear { live.follow(browser.active, browser: browser) }
             .onChange(of: browser.activeID) { _, _ in live.follow(browser.active, browser: browser) }
             .onChange(of: browser.fieldShowing) { _, _ in live.follow(browser.active, browser: browser) }
-            .onChange(of: browser.launching) { _, _ in live.follow(browser.active, browser: browser) }
     }
 }
 
@@ -467,7 +465,6 @@ struct AdaptiveChromeTopShade: View {
         .allowsHitTesting(false)
         .onAppear { live.follow(browser.active, browser: browser) }
         .onChange(of: browser.activeID) { _, _ in live.follow(browser.active, browser: browser) }
-        .onChange(of: browser.launching) { _, _ in live.follow(browser.active, browser: browser) }
     }
 }
 
@@ -492,7 +489,6 @@ struct AdaptiveChromeSearchContext: ViewModifier {
             .onAppear { live.follow(browser.active, browser: browser) }
             .onChange(of: browser.activeID) { _, _ in live.follow(browser.active, browser: browser) }
             .onChange(of: browser.fieldShowing) { _, _ in live.follow(browser.active, browser: browser) }
-            .onChange(of: browser.launching) { _, _ in live.follow(browser.active, browser: browser) }
     }
 }
 
