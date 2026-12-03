@@ -1,5 +1,11 @@
 # Search Adaptive Kit — Changelog
 
+## v0.9.2 — Floating search palette regression
+
+- Keep the currently visible website's own palette for the tab bar and floating search field (Cmd-T/Cmd-L/Cmd-K). Search creates a real new tab only on submission. Native and actual blank tabs still use neutral colors; never reuse another tab's report.
+- Preserve the v0.9.1 adaptive plus button, native-page reset and detached WebKit message guard. Keep Search pinned to 1.0.24.
+- Update Swift policy tests for dark and light pages, blank/native surfaces, and cancellation.
+
 ## v0.9.1 — Tab palette isolation and New Tab button
 
 - Remove browser-wide last-website color caching. Blank tabs, native pages, and the floating New Tab composer use the neutral browser palette; dismissing the composer restores the active site's own report.

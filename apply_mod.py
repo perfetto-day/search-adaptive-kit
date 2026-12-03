@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search Adaptive v0.9.1 overlay. Validates all anchors before touching files.
+"""Search Adaptive v0.9.2 overlay. Validates all anchors before touching files.
 
 Works against a clean upstream checkout; safe to run twice on the same checkout.
 The update script restores the kit's pinned upstream revision first so a new release is never
@@ -36,7 +36,7 @@ def apply(repo: Path, kit: Path) -> None:
             '    @Published private(set) var cover: NSImage?',
             '''    @Published private(set) var cover: NSImage?
 
-    // Search Adaptive v0.9.1. Only the active Tab's report is drawn in the chrome.
+    // Search Adaptive v0.9.2. Only the active Tab's report is drawn in the chrome.
     @Published private(set) var adaptiveChromeReport = AdaptiveChromeReport()
     private let adaptiveChromeRelay = AdaptiveChromeRelay()
     private var adaptiveChromeGeneration = 0
@@ -670,7 +670,7 @@ struct Omnibox: View {
         target = root / name
         if not target.is_file() or target.read_text(encoding='utf8') != content:
             target.write_text(content, encoding='utf8')
-    print('Applied Search Adaptive Chrome v0.9.1 (9 integration files + 2 modules).')
+    print('Applied Search Adaptive Chrome v0.9.2 (9 integration files + 2 modules).')
     print('Enable before launch: defaults write com.officecommun.search adaptive.chrome.enabled -bool true')
 
 

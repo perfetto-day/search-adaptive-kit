@@ -27,7 +27,7 @@ This is **not** a Chrome / Safari extension. Search's interface is written in Sw
 
 ## What it does
 
-Native browser pages and new-tab composers use the browser's neutral appearance, not the last website's color. The New Tab button follows the adaptive tab palette, including its hover state.
+Native browser pages and actual blank tabs use the browser's neutral appearance, not the last website's color. Floating search over a visible website retains that tab's own palette. The New Tab button follows the adaptive tab palette, including its hover state.
 
 | Feature | Implementation |
 | --- | --- |
