@@ -1,5 +1,11 @@
 # Search Adaptive Kit — Changelog
 
+## v0.10 — Search 1.0.26 compatibility
+
+- Pin Search `9c20e42a8be695ea2066c4e65230edb42d37f8f3` (1.0.26, December 6, 2026), including upstream's signed update-feed changes. Keep the mod's explicit rebuild/install flow and prevent stock binary replacement.
+- Adapt the sidebar edge policy and compact tab fills to the new upstream, including `Greys.markLive`.
+- Preserve the visible-tab palette policy from v0.9.2, adaptive plus button, search tint, Peek and rounded corners. Add targeted anchor and idempotence tests.
+
 ## v0.9.2 — Floating search palette regression
 
 - Keep the currently visible website's own palette for the tab bar and floating search field (Cmd-T/Cmd-L/Cmd-K). Search creates a real new tab only on submission. Native and actual blank tabs still use neutral colors; never reuse another tab's report.
