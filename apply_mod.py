@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search Adaptive v0.9.2 overlay. Validates all anchors before touching files.
+"""Search Adaptive v0.10 overlay. Validates all anchors before touching files.
 
 Works against a clean upstream checkout; safe to run twice on the same checkout.
 The update script restores the kit's pinned upstream revision first so a new release is never
@@ -36,7 +36,7 @@ def apply(repo: Path, kit: Path) -> None:
             '    @Published private(set) var cover: NSImage?',
             '''    @Published private(set) var cover: NSImage?
 
-    // Search Adaptive v0.9.2. Only the active Tab's report is drawn in the chrome.
+    // Search Adaptive v0.10. Only the active Tab's report is drawn in the chrome.
     @Published private(set) var adaptiveChromeReport = AdaptiveChromeReport()
     private let adaptiveChromeRelay = AdaptiveChromeRelay()
     private var adaptiveChromeGeneration = 0
@@ -321,9 +321,19 @@ def apply(repo: Path, kit: Path) -> None:
         else:
             raise RuntimeError('Side.swift: unknown sidebar ground / landing structure')
         if modern_ui:
-            s = one(s,
-                '            if !onFrame || (browser.homeBehindChrome && !browser.folded) {',
-                '            if (!onFrame || (browser.homeBehindChrome && !browser.folded)) && !AdaptiveChrome.enabled {', side)
+            # Search 1.0.26 centralizes the edge policy to account for glass.
+            # Keep its own predicate intact; only suppress the hairline in
+            # adaptive mode, just as on the previous inline predicate.
+            edge_line = '''            if Self.edgeLine(onFrame: onFrame, onGlass: browser.glassUnder,
+                             homeBehind: browser.homeBehindChrome, folded: browser.folded) {'''
+            if edge_line in s:
+                s = one(s, edge_line,
+                    '''            if Self.edgeLine(onFrame: onFrame, onGlass: browser.glassUnder,
+                             homeBehind: browser.homeBehindChrome, folded: browser.folded) && !AdaptiveChrome.enabled {''', side)
+            else:
+                s = one(s,
+                    '            if !onFrame || (browser.homeBehindChrome && !browser.folded) {',
+                    '            if (!onFrame || (browser.homeBehindChrome && !browser.folded)) && !AdaptiveChrome.enabled {', side)
         else:
             s = one(s,
                 'if !onFrame { Rectangle().fill(Palette.hairline).frame(width: 1) }',
@@ -426,7 +436,8 @@ def apply(repo: Path, kit: Path) -> None:
         end = s.index('/// The address, inside its own tab.', start)
         pill = s[start:end]
         if ('Rectangle().fill(pinned ? greys.pinLive : greys.wash)' in pill or
-                'Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : greys.wash))' in pill):
+                'Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : greys.wash))' in pill or
+                'Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : compact ? greys.markLive : greys.wash))' in pill):
             # Current Search uses @Environment(\.greys) for pill backgrounds.
             # AdaptiveChromeStyle already provides a tinted Greys instance;
             # don't replace these fills with different colors or break reading
@@ -641,6 +652,14 @@ struct Omnibox: View {
               washOnTile: active, hoverOnTile: hover, muted: muted,
               faint: muted.opacity(0.62))
     }''', design_path)
+        # 1.0.26 adds a separate live fill for compact, mark-only tabs.
+        # Match upstream's light/dark policy without flattening its geometry.
+        if 'let markLive: Color' in design:
+            module_sources['AdaptiveChrome.swift'] = one(
+                module_sources['AdaptiveChrome.swift'],
+                'Greys(wash: active, hover: hover, tile: tile, pinLive: pin,\n',
+                'Greys(wash: active, hover: hover, tile: tile, pinLive: pin, markLive: dark ? pin : active,\n',
+                design_path)
     elif 'struct Greys' in design and 'let wash: Color' in design and 'let pinLive: Color' in design:
         # Original four-color Greys initializer.
         pass
@@ -670,7 +689,7 @@ struct Omnibox: View {
         target = root / name
         if not target.is_file() or target.read_text(encoding='utf8') != content:
             target.write_text(content, encoding='utf8')
-    print('Applied Search Adaptive Chrome v0.9.2 (9 integration files + 2 modules).')
+    print('Applied Search Adaptive Chrome v0.10 (9 integration files + 2 modules).')
     print('Enable before launch: defaults write com.officecommun.search adaptive.chrome.enabled -bool true')
 
 
