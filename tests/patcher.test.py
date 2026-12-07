@@ -292,6 +292,46 @@ def updated_upstream_fixture():
     return newer
 
 
+
+def compact_upstream_fixture():
+    """Minimal new anchors from Search 1.0.26; real source also runs in CI."""
+    newer = updated_upstream_fixture()
+    newer['App.swift'] = '''                cards ? Palette.frame : Palette.ground
+                .modifier(CardClip(card: cardInsets, corner: cardCorner))
+            Omnibox(browser: browser, over: true, high: browser.prefs.fieldOnWindow)
+                Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true),
+                        high: browser.prefs.newTabFieldHigh && (browser.active?.isBlank ?? true))
+                TabBar(browser: browser)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            .overlay { field }'''
+    newer['Side.swift'] = newer['Side.swift'].replace(
+        'if !onFrame { Rectangle().fill(Palette.hairline).frame(width: 1) }',
+        '''            if Self.edgeLine(onFrame: onFrame, onGlass: browser.glassUnder,
+                             homeBehind: browser.homeBehindChrome, folded: browser.folded) {
+                Rectangle().fill(Palette.hairline).frame(width: 1)
+            }'''
+    ).replace(
+        '.foregroundStyle(on ? Palette.ink : (hovering ? Palette.ink.opacity(0.7) : Palette.muted))',
+        '.foregroundStyle(on ? Palette.ink : (hovering ? Palette.ink.opacity(0.7) : greys.muted))'
+    )
+    newer['TabBar.swift'] = newer['TabBar.swift'].replace(
+        'Rectangle().fill(pinned ? greys.pinLive : greys.wash)',
+        'Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : compact ? greys.markLive : greys.wash))'
+    )
+    newer['Design.swift'] = newer['Design.swift'].replace(
+        '    let pinLive: Color', '    let pinLive: Color\n    let markLive: Color'
+    )
+    newer['Omnibox.swift'] = newer['Omnibox.swift'].replace(
+        '.fill(Palette.ground.opacity(0.74))',
+        '.fill(Palette.ground.opacity(browser.prefs.fieldHidesPage ? 1 : 0.74))'
+    ).replace(
+        'Self.placeholder(words)', 'Self.placeholder(words, size: size)'
+    ).replace(
+        'func placeholder(_ words: String)', 'func placeholder(_ words: String, size: CGFloat)'
+    )
+    return newer
+
+
 def write_fixture(root, fixture=SOURCES):
     src = root/'Sources'/'Search'
     src.mkdir(parents=True)
@@ -326,7 +366,7 @@ def check():
         assert 'Greys(wash: active, hover: hover, tile: tile, pinLive: pin)' in first['AdaptiveChrome.swift'].decode()
         assert 'washOnTile: active' not in first['AdaptiveChrome.swift'].decode()
         assert 'shade: AdaptiveChrome.parse(shade)' in first['Tab.swift'].decode()
-        assert 'Search Adaptive v0.9.2' in first['Tab.swift'].decode()
+        assert 'Search Adaptive v0.10' in first['Tab.swift'].decode()
         assert 'AdaptiveSettingsPanel(browser: browser)' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveUpdateSettingsPanel() }' in first['Settings.swift'].decode()
@@ -389,6 +429,29 @@ def check():
         apply(repo, KIT)
         assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
 
+
+    # Search 1.0.26 adds a glass-aware sidebar edge and compact live tabs.
+    with TemporaryDirectory() as t:
+        repo=Path(t)/'repo'
+        src=write_fixture(repo, compact_upstream_fixture())
+        apply(repo, KIT)
+        first={p.name:p.read_bytes() for p in src.glob('*.swift')}
+        side=first['Side.swift'].decode()
+        bar=first['TabBar.swift'].decode()
+        chrome=first['AdaptiveChrome.swift'].decode()
+        assert 'Self.edgeLine(onFrame: onFrame, onGlass: browser.glassUnder,' in side
+        assert 'folded: browser.folded) && !AdaptiveChrome.enabled' in side
+        assert 'compact ? greys.markLive : greys.wash' in bar
+        assert 'markLive: dark ? pin : active' in chrome
+        assert 'washOnTile: active, hoverOnTile: hover' in chrome
+        assert 'live.palette == nil ? inheritedLiquid : false' in chrome
+        assert 'AdaptiveChromeNewTabLabel(hovering: plussed)' in bar
+        assert 'isWeb ? report : Self()' in chrome
+        assert 'launching: browser.launching' not in chrome
+        assert 'AdaptiveChromeTopCornerCutouts(browser: browser)' in first['App.swift'].decode()
+        apply(repo, KIT)
+        assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
+
     with TemporaryDirectory() as t:
         repo=Path(t)/'repo'
         src=write_fixture(repo)
@@ -399,6 +462,6 @@ def check():
         else:raise AssertionError('Broken upstream anchor did not fail')
         after={p.name:p.read_bytes() for p in src.glob('*.swift')}
         assert before==after,'Partially wrote sources before failing'
-    print('PASS: legacy and November 2026 upstream, repeatable patch, fail-closed drift handling')
+    print('PASS: legacy, November and Search 1.0.26 anchors, repeatable patch, fail-closed drift handling')
 
 if __name__=='__main__':check()
