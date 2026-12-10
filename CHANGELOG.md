@@ -1,5 +1,12 @@
 # Search Adaptive Kit — Changelog
 
+## v0.11 — Search 1.0.28 compatibility
+
+- Pin Search `258ef5bfd05bcf4040fef0c6c258e0f8a5ee3333` (1.0.28, December 9, 2026).
+- Tint both regular window/sidebar branches in HomeBlend, preserving upstream Home transitions and fallback glass behavior.
+- Adapt both Omnibox and suggestions to PanelGround; keep the visible website palette while the search field is open and preserve native glass/ground when the palette is absent.
+- Extend regression fixtures for the new anchor layout and preserve legacy compatibility. Native compilation and on-device UI validation are separate checks.
+
 ## v0.10 — Search 1.0.26 compatibility
 
 - Pin Search `9c20e42a8be695ea2066c4e65230edb42d37f8f3` (1.0.26, December 6, 2026), including upstream's signed update-feed changes. Keep the mod's explicit rebuild/install flow and prevent stock binary replacement.
