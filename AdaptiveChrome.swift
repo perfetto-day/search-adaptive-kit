@@ -19,12 +19,18 @@ struct AdaptiveChromeReport: Equatable {
     static func forSurface(_ report: Self, isWeb: Bool) -> Self {
         isWeb ? report : Self()
     }
+
+    /// The blank-tab field is the page itself, not an overlay on a page.
+    /// Search only dims the underlying page when the field is floating.
+    static func shadesSearch(fieldShowing: Bool, isBlank: Bool) -> Bool {
+        fieldShowing && !isBlank
+    }
 }
 
 @MainActor
 enum AdaptiveChrome {
     static let installed = true // Never install a stock Search binary over our app.
-    static let kitVersion = "v0.11"
+    static let kitVersion = "v0.11.1"
     static let colorTransition: Animation = .easeInOut(duration: 0.24)
     static let settingsKey = "adaptive.chrome.enabled"
     // Notifications about official Search releases are on by default. Never
@@ -324,8 +330,11 @@ struct AdaptiveChromeStyle: ViewModifier {
                 // Search already shades the WebView; match that exact tint on
                 // the native chrome too. Keep the overlay mounted for a fade.
                 (live.palette?.searchScrim ?? AdaptiveChrome.neutralSearchScrim(inheritedScheme))
-                    .opacity(shadeSearch && options.enabled && options.searchTint && browser.fieldShowing ? 1 : 0)
+                    .opacity(shadeSearch && options.enabled && options.searchTint &&
+                             AdaptiveChromeReport.shadesSearch(fieldShowing: browser.fieldShowing,
+                                                               isBlank: browser.active?.isBlank ?? true) ? 1 : 0)
                     .animation(.easeInOut(duration: 0.20), value: browser.fieldShowing)
+                    .animation(.easeInOut(duration: 0.20), value: browser.active?.isBlank)
                     .allowsHitTesting(false)
             }
             .overlay {
@@ -454,13 +463,16 @@ struct AdaptiveChromeTopShade: View {
             // Search overlays this same tint over only the page when its URL
             // field opens. Match the entire horizontal strip after tab icons.
             (live.palette?.searchScrim ?? AdaptiveChrome.neutralSearchScrim(scheme))
-                .opacity(options.enabled && options.searchTint && browser.fieldShowing ? 1 : 0)
+                .opacity(options.enabled && options.searchTint &&
+                         AdaptiveChromeReport.shadesSearch(fieldShowing: browser.fieldShowing,
+                                                           isBlank: browser.active?.isBlank ?? true) ? 1 : 0)
             // PeekLayer darkens the web page by 0.22 but intentionally skips
             // chrome. Reproduce that tint here, including tab labels/buttons.
             Color.black.opacity(0.22)
                 .opacity(options.enabled && browser.peekInFront ? 1 : 0)
         }
         .animation(.easeInOut(duration: 0.20), value: browser.fieldShowing)
+        .animation(.easeInOut(duration: 0.20), value: browser.active?.isBlank)
         .animation(.easeInOut(duration: 0.18), value: browser.peekInFront)
         .allowsHitTesting(false)
         .onAppear { live.follow(browser.active, browser: browser) }
