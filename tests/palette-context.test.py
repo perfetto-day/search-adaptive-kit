@@ -12,6 +12,7 @@ assert resolver, 'Missing production live resolver'
 assert 'browser.launching' not in resolver.group(0), 'Floating field must not override visible tab palette'
 assert 'tab?.isWeb == true && tab?.page == nil' in resolver.group(0)
 assert 'Self.remembered' not in source
+assert source.count('AdaptiveChromeReport.shadesSearch(fieldShowing: browser.fieldShowing,') == 2, 'Both chrome overlays must share the blank-tab policy'
 checks = r'''
 let empty = AdaptiveChromeReport()
 let pink = AdaptiveChromeReport(hex: "#ff77bb", dim: 0.22, source: "pixels")
@@ -36,7 +37,13 @@ assert(resolve(empty, web: true) == empty)
 assert(resolve(empty, web: true) == empty)
 assert(resolve(peach, web: true) == peach)
 assert(resolve(empty, web: false) == empty)
-print("PASS: native, blank, floating new tab and per-page palette policy")
+// The new blank tab's field is always showing, but its canvas is not dimmed.
+assert(!AdaptiveChromeReport.shadesSearch(fieldShowing: true, isBlank: true))
+assert(!AdaptiveChromeReport.shadesSearch(fieldShowing: false, isBlank: true))
+// Floating search over a loaded website or native page still shades its chrome.
+assert(AdaptiveChromeReport.shadesSearch(fieldShowing: true, isBlank: false))
+assert(!AdaptiveChromeReport.shadesSearch(fieldShowing: false, isBlank: false))
+print("PASS: native, blank, floating new tab, per-page palette and search shading policy")
 '''
 with TemporaryDirectory() as temp:
     file = Path(temp) / 'main.swift'
