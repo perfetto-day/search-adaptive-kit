@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search Adaptive v0.10 overlay. Validates all anchors before touching files.
+"""Search Adaptive v0.11 overlay. Validates all anchors before touching files.
 
 Works against a clean upstream checkout; safe to run twice on the same checkout.
 The update script restores the kit's pinned upstream revision first so a new release is never
@@ -36,7 +36,7 @@ def apply(repo: Path, kit: Path) -> None:
             '    @Published private(set) var cover: NSImage?',
             '''    @Published private(set) var cover: NSImage?
 
-    // Search Adaptive v0.10. Only the active Tab's report is drawn in the chrome.
+    // Search Adaptive v0.11. Only the active Tab's report is drawn in the chrome.
     @Published private(set) var adaptiveChromeReport = AdaptiveChromeReport()
     private let adaptiveChromeRelay = AdaptiveChromeRelay()
     private var adaptiveChromeGeneration = 0
@@ -147,9 +147,19 @@ def apply(repo: Path, kit: Path) -> None:
         if modern_ui:
             # Search now has native glass and home-theme grounds. Preserve
             # those branches; only tint the normal page/window surface.
-            s = one(s,
-                '                cards ? Palette.frame : Palette.ground',
-                '                AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)', app)
+            # 1.0.28 blends the regular window ground with Home while
+            # switching spaces. Tint both regular branches, not Home itself.
+            if 'HomeBlend(mix: browser.washMix, atRest: browser.homeBehindChrome)' in s:
+                s = one(s,
+                    '\n                    cards ? Palette.frame : Palette.ground\n',
+                    '\n                    AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)\n', app)
+                s = one(s,
+                    '\n                cards ? Palette.frame : Palette.ground\n',
+                    '\n                AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)\n', app)
+            else:
+                s = one(s,
+                    '                cards ? Palette.frame : Palette.ground',
+                    '                AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)', app)
             s = one(s,
                 '            Omnibox(browser: browser, over: true, high: browser.prefs.fieldOnWindow)',
                 '''            Omnibox(browser: browser, over: true, high: browser.prefs.fieldOnWindow)
@@ -320,6 +330,10 @@ def apply(repo: Path, kit: Path) -> None:
                 '                    AdaptiveChromeSurface(browser: browser, fallback: onFrame ? Palette.frame : Palette.ground)', side)
         else:
             raise RuntimeError('Side.swift: unknown sidebar ground / landing structure')
+        if modern_ui and 'HomeBlend(mix: browser.washMix, atRest: overHome)' in s:
+            s = one(s,
+                'if browser.columnGround { onFrame ? Palette.frame : Palette.ground }',
+                'if browser.columnGround { AdaptiveChromeSurface(browser: browser, fallback: onFrame ? Palette.frame : Palette.ground) }', side)
         if modern_ui:
             # Search 1.0.26 centralizes the edge policy to account for glass.
             # Keep its own predicate intact; only suppress the hairline in
@@ -523,15 +537,39 @@ struct Omnibox: View {
             s = one(s,
                 '                        .fill(Palette.ground.opacity(0.74))',
                 '                        .fill(adaptiveSearchScrim ?? Palette.ground.opacity(0.74))', omnibox)
-        s = one(s,
-            '                        .fill(Palette.ground)',
-            '                        .fill(actualAdaptive?.searchField ?? Palette.ground)', omnibox)
+        # 1.0.28 gives the field and list a native glass-aware PanelGround.
+        # Retain it when adaptive colors are unavailable; otherwise both
+        # surfaces must use the visible site's palette (not glass or white).
+        panel = 'PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)'
+        if panel in s:
+            s = one(s,
+                '                    ' + panel,
+                '''                    if let palette = actualAdaptive {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.searchField)
+                    } else {
+                        ''' + panel + '''
+                    }''', omnibox)
+        else:
+            s = one(s,
+                '                        .fill(Palette.ground)',
+                '                        .fill(actualAdaptive?.searchField ?? Palette.ground)', omnibox)
         s = one(s,
             '                        refused ? Color.red.opacity(0.35) : Palette.hairline,',
             '                        refused ? Color.red.opacity(0.35) : (actualAdaptive?.hairline ?? Palette.hairline),', omnibox)
-        s = one(s,
-            '        .background(Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))',
-            '        .background(actualAdaptive?.searchField ?? Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))', omnibox)
+        if '        .background { ' + panel + ' }' in s:
+            s = one(s,
+                '        .background { ' + panel + ' }',
+                '''        .background {
+            if let palette = actualAdaptive {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.searchField)
+            } else {
+                ''' + panel + '''
+            }
+        }''', omnibox)
+        else:
+            s = one(s,
+                '        .background(Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))',
+                '        .background(actualAdaptive?.searchField ?? Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))', omnibox)
         s = one(s,
             'struct AddressField: NSViewRepresentable {',
             'struct AddressField: NSViewRepresentable {\n    @Environment(\\.adaptiveChromePalette) private var adaptive', omnibox)
@@ -689,7 +727,7 @@ struct Omnibox: View {
         target = root / name
         if not target.is_file() or target.read_text(encoding='utf8') != content:
             target.write_text(content, encoding='utf8')
-    print('Applied Search Adaptive Chrome v0.10 (9 integration files + 2 modules).')
+    print('Applied Search Adaptive Chrome v0.11 (9 integration files + 2 modules).')
     print('Enable before launch: defaults write com.officecommun.search adaptive.chrome.enabled -bool true')
 
 
