@@ -377,6 +377,24 @@ def blended_upstream_fixture():
         .onChange(of: browser.settingsFind) { _, _ in finding = true }
         .onChange(of: page) { _, page in if page == .whatsNew { sawNews() } }
     }
+    @ViewBuilder
+    private func pageControl(_ item: SettingsItem) -> some View {
+        switch item.page {
+        case .general: generalControl(item.id)
+        case .appearance: appearanceControl(item.id)
+        case .themes: ThemesPage(prefs: prefs)
+        case .tabs: tabsControl(item.id)
+        case .browsing: browsingControl(item.id)
+        case .spaces: spacesControl(item.id)
+        case .passwords, .privacy: keptControl(item.id)
+        case .keyboard, .about: otherControl(item.id)
+        default: EmptyView()
+        }
+    }
+    @ViewBuilder
+    private func after(_ item: SettingsItem, searched: Bool) -> some View {
+        EmptyView()
+    }
 '''
     return newer
 
@@ -524,6 +542,12 @@ def check():
         assert '.onChange(of: browser.settingsFind)' in settings
         assert '.onChange(of: page) { _, page in if page == .whatsNew { sawNews() } })' in settings
         assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in settings
+        assert 'private func pageControl(_ item: SettingsItem) -> AnyView' in settings
+        assert 'case .general: return AnyView(generalControl(item.id))' in settings
+        assert 'case .appearance: return AnyView(appearanceControl(item.id))' in settings
+        assert 'case .passwords, .privacy: return AnyView(keptControl(item.id))' in settings
+        assert 'private func after(_ item: SettingsItem, searched: Bool) -> AnyView' in settings
+        assert 'AnyView(adaptiveAfterContent(item, searched: searched))' in settings
         assert omni.count('if let palette = actualAdaptive {') == 2
         assert omni.count('.fill(palette.searchField)') == 2
         assert omni.count('PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)') == 2
