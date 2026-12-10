@@ -292,6 +292,113 @@ def updated_upstream_fixture():
     return newer
 
 
+
+def compact_upstream_fixture():
+    """Minimal new anchors from Search 1.0.26; real source also runs in CI."""
+    newer = updated_upstream_fixture()
+    newer['App.swift'] = '''                cards ? Palette.frame : Palette.ground
+                .modifier(CardClip(card: cardInsets, corner: cardCorner))
+            Omnibox(browser: browser, over: true, high: browser.prefs.fieldOnWindow)
+                Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true),
+                        high: browser.prefs.newTabFieldHigh && (browser.active?.isBlank ?? true))
+                TabBar(browser: browser)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            .overlay { field }'''
+    newer['Side.swift'] = newer['Side.swift'].replace(
+        'if !onFrame { Rectangle().fill(Palette.hairline).frame(width: 1) }',
+        '''            if Self.edgeLine(onFrame: onFrame, onGlass: browser.glassUnder,
+                             homeBehind: browser.homeBehindChrome, folded: browser.folded) {
+                Rectangle().fill(Palette.hairline).frame(width: 1)
+            }'''
+    ).replace(
+        '.foregroundStyle(on ? Palette.ink : (hovering ? Palette.ink.opacity(0.7) : Palette.muted))',
+        '.foregroundStyle(on ? Palette.ink : (hovering ? Palette.ink.opacity(0.7) : greys.muted))'
+    )
+    newer['TabBar.swift'] = newer['TabBar.swift'].replace(
+        'Rectangle().fill(pinned ? greys.pinLive : greys.wash)',
+        'Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : compact ? greys.markLive : greys.wash))'
+    )
+    newer['Design.swift'] = newer['Design.swift'].replace(
+        '    let pinLive: Color', '    let pinLive: Color\n    let markLive: Color'
+    )
+    newer['Omnibox.swift'] = newer['Omnibox.swift'].replace(
+        '.fill(Palette.ground.opacity(0.74))',
+        '.fill(Palette.ground.opacity(browser.prefs.fieldHidesPage ? 1 : 0.74))'
+    ).replace(
+        'Self.placeholder(words)', 'Self.placeholder(words, size: size)'
+    ).replace(
+        'func placeholder(_ words: String)', 'func placeholder(_ words: String, size: CGFloat)'
+    )
+    return newer
+
+
+
+def blended_upstream_fixture():
+    """Search 1.0.28 adds HomeBlend and PanelGround on native surfaces."""
+    newer = compact_upstream_fixture()
+    newer['App.swift'] = newer['App.swift'].replace(
+        '                cards ? Palette.frame : Palette.ground',
+        '''            if browser.homeCanShow {
+                HomeBlend(mix: browser.washMix, atRest: browser.homeBehindChrome) {
+                    cards ? Palette.frame : Palette.ground
+                } home: {
+                    HomeBackground()
+                }
+            } else {
+                cards ? Palette.frame : Palette.ground
+            }'''
+    )
+    newer['Side.swift'] = newer['Side.swift'].replace(
+        '                onFrame ? Palette.frame : Palette.ground\n                if landing { greys.hover }',
+        '''                if browser.homeCanShow && !browser.folded {
+                    HomeBlend(mix: browser.washMix, atRest: overHome) {
+                        if browser.columnGround { onFrame ? Palette.frame : Palette.ground }
+                    } home: {
+                        Palette.ground.opacity(HomeBackground.chromeTint)
+                    }
+                } else if browser.columnGround {
+                    onFrame ? Palette.frame : Palette.ground
+                }
+                if landing { greys.hover }'''
+    )
+    panel = 'PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)'
+    newer['Omnibox.swift'] = newer['Omnibox.swift'].replace(
+        '                        .fill(Palette.ground)', '                    ' + panel
+    ).replace(
+        '        .background(Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))',
+        '        .background { ' + panel + ' }'
+    )
+    newer['Design.swift'] = newer['Design.swift'].replace('    let faint: Color', '    let faint: Color\n    var bold = false')
+    newer['Settings.swift'] += '''
+    var body: some View {
+        Group {
+            if asTab { tabbed } else { card }
+        }
+        .onChange(of: browser.settingsFind) { _, _ in finding = true }
+        .onChange(of: page) { _, page in if page == .whatsNew { sawNews() } }
+    }
+    @ViewBuilder
+    private func pageControl(_ item: SettingsItem) -> some View {
+        switch item.page {
+        case .general: generalControl(item.id)
+        case .appearance: appearanceControl(item.id)
+        case .themes: ThemesPage(prefs: prefs)
+        case .tabs: tabsControl(item.id)
+        case .browsing: browsingControl(item.id)
+        case .spaces: spacesControl(item.id)
+        case .passwords, .privacy: keptControl(item.id)
+        case .keyboard, .about: otherControl(item.id)
+        default: EmptyView()
+        }
+    }
+    @ViewBuilder
+    private func after(_ item: SettingsItem, searched: Bool) -> some View {
+        EmptyView()
+    }
+'''
+    return newer
+
+
 def write_fixture(root, fixture=SOURCES):
     src = root/'Sources'/'Search'
     src.mkdir(parents=True)
@@ -326,7 +433,7 @@ def check():
         assert 'Greys(wash: active, hover: hover, tile: tile, pinLive: pin)' in first['AdaptiveChrome.swift'].decode()
         assert 'washOnTile: active' not in first['AdaptiveChrome.swift'].decode()
         assert 'shade: AdaptiveChrome.parse(shade)' in first['Tab.swift'].decode()
-        assert 'Search Adaptive v0.9.2' in first['Tab.swift'].decode()
+        assert 'Search Adaptive v0.11' in first['Tab.swift'].decode()
         assert 'AdaptiveSettingsPanel(browser: browser)' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveUpdateSettingsPanel() }' in first['Settings.swift'].decode()
@@ -389,6 +496,70 @@ def check():
         apply(repo, KIT)
         assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
 
+
+    # Search 1.0.26 adds a glass-aware sidebar edge and compact live tabs.
+    with TemporaryDirectory() as t:
+        repo=Path(t)/'repo'
+        src=write_fixture(repo, compact_upstream_fixture())
+        apply(repo, KIT)
+        first={p.name:p.read_bytes() for p in src.glob('*.swift')}
+        side=first['Side.swift'].decode()
+        bar=first['TabBar.swift'].decode()
+        chrome=first['AdaptiveChrome.swift'].decode()
+        assert 'Self.edgeLine(onFrame: onFrame, onGlass: browser.glassUnder,' in side
+        assert 'folded: browser.folded) && !AdaptiveChrome.enabled' in side
+        assert 'compact ? greys.markLive : greys.wash' in bar
+        assert 'markLive: dark ? pin : active' in chrome
+        assert 'washOnTile: active, hoverOnTile: hover' in chrome
+        assert 'live.palette == nil ? inheritedLiquid : false' in chrome
+        assert 'AdaptiveChromeNewTabLabel(hovering: plussed)' in bar
+        assert 'isWeb ? report : Self()' in chrome
+        assert 'launching: browser.launching' not in chrome
+        assert 'AdaptiveChromeTopCornerCutouts(browser: browser)' in first['App.swift'].decode()
+        apply(repo, KIT)
+        assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
+
+
+    # 1.0.28: both HomeBlend regular branches are tinted, while native
+    # Home and glass fallback remain intact. Search and list use one palette.
+    with TemporaryDirectory() as t:
+        repo=Path(t)/'repo'
+        src=write_fixture(repo, blended_upstream_fixture())
+        apply(repo, KIT)
+        first={p.name:p.read_bytes() for p in src.glob('*.swift')}
+        app=first['App.swift'].decode()
+        side=first['Side.swift'].decode()
+        omni=first['Omnibox.swift'].decode()
+        chrome=first['AdaptiveChrome.swift'].decode()
+        assert app.count('AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)') == 2
+        assert 'HomeBlend(mix: browser.washMix, atRest: browser.homeBehindChrome)' in app
+        assert 'HomeBackground()' in app
+        assert side.count('AdaptiveChromeSurface(browser: browser, fallback: onFrame ? Palette.frame : Palette.ground)') == 2
+        assert 'Palette.ground.opacity(HomeBackground.chromeTint)' in side
+        settings = first['Settings.swift'].decode()
+        assert 'var body: AnyView {\n        AnyView(Group {' in settings
+        assert 'if asTab { tabbed } else { card }' in settings
+        assert '.onChange(of: browser.settingsFind)' in settings
+        assert '.onChange(of: page) { _, page in if page == .whatsNew { sawNews() } })' in settings
+        assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in settings
+        assert 'private func pageControl(_ item: SettingsItem) -> AnyView' in settings
+        assert 'case .general: return AnyView(generalControl(item.id))' in settings
+        assert 'case .appearance: return AnyView(appearanceControl(item.id))' in settings
+        assert 'case .passwords, .privacy: return AnyView(keptControl(item.id))' in settings
+        assert 'private func after(_ item: SettingsItem, searched: Bool) -> AnyView' in settings
+        assert 'AnyView(adaptiveAfterContent(item, searched: searched))' in settings
+        assert omni.count('if let palette = actualAdaptive {') == 2
+        assert omni.count('.fill(palette.searchField)') == 2
+        assert omni.count('PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)') == 2
+        assert 'private var actualAdaptive: AdaptiveChromePalette? { adaptiveLive.palette }' in omni
+        assert 'isWeb ? report : Self()' in chrome
+        assert 'launching: browser.launching' not in chrome
+        assert 'AdaptiveChromeNewTabLabel(hovering: plussed)' in first['TabBar.swift'].decode()
+        assert 'AdaptiveChromeTopShade' in app
+        assert 'AdaptiveChromeTopCornerCutouts(browser: browser)' in app
+        apply(repo, KIT)
+        assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
+
     with TemporaryDirectory() as t:
         repo=Path(t)/'repo'
         src=write_fixture(repo)
@@ -399,6 +570,6 @@ def check():
         else:raise AssertionError('Broken upstream anchor did not fail')
         after={p.name:p.read_bytes() for p in src.glob('*.swift')}
         assert before==after,'Partially wrote sources before failing'
-    print('PASS: legacy and November 2026 upstream, repeatable patch, fail-closed drift handling')
+    print('PASS: legacy, November, Search 1.0.26 and 1.0.28 anchors, repeatable patch, fail-closed drift handling')
 
 if __name__=='__main__':check()

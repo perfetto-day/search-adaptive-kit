@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search Adaptive v0.9.2 overlay. Validates all anchors before touching files.
+"""Search Adaptive v0.11 overlay. Validates all anchors before touching files.
 
 Works against a clean upstream checkout; safe to run twice on the same checkout.
 The update script restores the kit's pinned upstream revision first so a new release is never
@@ -36,7 +36,7 @@ def apply(repo: Path, kit: Path) -> None:
             '    @Published private(set) var cover: NSImage?',
             '''    @Published private(set) var cover: NSImage?
 
-    // Search Adaptive v0.9.2. Only the active Tab's report is drawn in the chrome.
+    // Search Adaptive v0.11. Only the active Tab's report is drawn in the chrome.
     @Published private(set) var adaptiveChromeReport = AdaptiveChromeReport()
     private let adaptiveChromeRelay = AdaptiveChromeRelay()
     private var adaptiveChromeGeneration = 0
@@ -147,9 +147,19 @@ def apply(repo: Path, kit: Path) -> None:
         if modern_ui:
             # Search now has native glass and home-theme grounds. Preserve
             # those branches; only tint the normal page/window surface.
-            s = one(s,
-                '                cards ? Palette.frame : Palette.ground',
-                '                AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)', app)
+            # 1.0.28 blends the regular window ground with Home while
+            # switching spaces. Tint both regular branches, not Home itself.
+            if 'HomeBlend(mix: browser.washMix, atRest: browser.homeBehindChrome)' in s:
+                s = one(s,
+                    '\n                    cards ? Palette.frame : Palette.ground\n',
+                    '\n                    AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)\n', app)
+                s = one(s,
+                    '\n                cards ? Palette.frame : Palette.ground\n',
+                    '\n                AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)\n', app)
+            else:
+                s = one(s,
+                    '                cards ? Palette.frame : Palette.ground',
+                    '                AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)', app)
             s = one(s,
                 '            Omnibox(browser: browser, over: true, high: browser.prefs.fieldOnWindow)',
                 '''            Omnibox(browser: browser, over: true, high: browser.prefs.fieldOnWindow)
@@ -320,10 +330,24 @@ def apply(repo: Path, kit: Path) -> None:
                 '                    AdaptiveChromeSurface(browser: browser, fallback: onFrame ? Palette.frame : Palette.ground)', side)
         else:
             raise RuntimeError('Side.swift: unknown sidebar ground / landing structure')
-        if modern_ui:
+        if modern_ui and 'HomeBlend(mix: browser.washMix, atRest: overHome)' in s:
             s = one(s,
-                '            if !onFrame || (browser.homeBehindChrome && !browser.folded) {',
-                '            if (!onFrame || (browser.homeBehindChrome && !browser.folded)) && !AdaptiveChrome.enabled {', side)
+                'if browser.columnGround { onFrame ? Palette.frame : Palette.ground }',
+                'if browser.columnGround { AdaptiveChromeSurface(browser: browser, fallback: onFrame ? Palette.frame : Palette.ground) }', side)
+        if modern_ui:
+            # Search 1.0.26 centralizes the edge policy to account for glass.
+            # Keep its own predicate intact; only suppress the hairline in
+            # adaptive mode, just as on the previous inline predicate.
+            edge_line = '''            if Self.edgeLine(onFrame: onFrame, onGlass: browser.glassUnder,
+                             homeBehind: browser.homeBehindChrome, folded: browser.folded) {'''
+            if edge_line in s:
+                s = one(s, edge_line,
+                    '''            if Self.edgeLine(onFrame: onFrame, onGlass: browser.glassUnder,
+                             homeBehind: browser.homeBehindChrome, folded: browser.folded) && !AdaptiveChrome.enabled {''', side)
+            else:
+                s = one(s,
+                    '            if !onFrame || (browser.homeBehindChrome && !browser.folded) {',
+                    '            if (!onFrame || (browser.homeBehindChrome && !browser.folded)) && !AdaptiveChrome.enabled {', side)
         else:
             s = one(s,
                 'if !onFrame { Rectangle().fill(Palette.hairline).frame(width: 1) }',
@@ -426,7 +450,8 @@ def apply(repo: Path, kit: Path) -> None:
         end = s.index('/// The address, inside its own tab.', start)
         pill = s[start:end]
         if ('Rectangle().fill(pinned ? greys.pinLive : greys.wash)' in pill or
-                'Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : greys.wash))' in pill):
+                'Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : greys.wash))' in pill or
+                'Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : compact ? greys.markLive : greys.wash))' in pill):
             # Current Search uses @Environment(\.greys) for pill backgrounds.
             # AdaptiveChromeStyle already provides a tinted Greys instance;
             # don't replace these fills with different colors or break reading
@@ -512,15 +537,39 @@ struct Omnibox: View {
             s = one(s,
                 '                        .fill(Palette.ground.opacity(0.74))',
                 '                        .fill(adaptiveSearchScrim ?? Palette.ground.opacity(0.74))', omnibox)
-        s = one(s,
-            '                        .fill(Palette.ground)',
-            '                        .fill(actualAdaptive?.searchField ?? Palette.ground)', omnibox)
+        # 1.0.28 gives the field and list a native glass-aware PanelGround.
+        # Retain it when adaptive colors are unavailable; otherwise both
+        # surfaces must use the visible site's palette (not glass or white).
+        panel = 'PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)'
+        if panel in s:
+            s = one(s,
+                '                    ' + panel,
+                '''                    if let palette = actualAdaptive {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.searchField)
+                    } else {
+                        ''' + panel + '''
+                    }''', omnibox)
+        else:
+            s = one(s,
+                '                        .fill(Palette.ground)',
+                '                        .fill(actualAdaptive?.searchField ?? Palette.ground)', omnibox)
         s = one(s,
             '                        refused ? Color.red.opacity(0.35) : Palette.hairline,',
             '                        refused ? Color.red.opacity(0.35) : (actualAdaptive?.hairline ?? Palette.hairline),', omnibox)
-        s = one(s,
-            '        .background(Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))',
-            '        .background(actualAdaptive?.searchField ?? Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))', omnibox)
+        if '        .background { ' + panel + ' }' in s:
+            s = one(s,
+                '        .background { ' + panel + ' }',
+                '''        .background {
+            if let palette = actualAdaptive {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.searchField)
+            } else {
+                ''' + panel + '''
+            }
+        }''', omnibox)
+        else:
+            s = one(s,
+                '        .background(Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))',
+                '        .background(actualAdaptive?.searchField ?? Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))', omnibox)
         s = one(s,
             'struct AddressField: NSViewRepresentable {',
             'struct AddressField: NSViewRepresentable {\n    @Environment(\\.adaptiveChromePalette) private var adaptive', omnibox)
@@ -571,6 +620,71 @@ struct Omnibox: View {
         case .keyboard:
             groups(of: page)''', settings)
         changes['Settings.swift'] = s
+
+    # Xcode's newer Swift compiler can infer SettingsPanel.Body in terms
+    # of itself (OpaqueTypeInference), as reported with Search 1.0.28.
+    # Give only this root view a concrete type boundary. Keep all existing
+    # modifiers, navigation, identity, and native settings rows intact.
+    if 'HomeBlend(mix: browser.washMix, atRest: browser.homeBehindChrome)' in changes['App.swift']:
+        s = changes['Settings.swift']
+        if '    var body: AnyView {\n        AnyView(Group {' not in s:
+            s = one(s,
+                '''    var body: some View {
+        Group {
+            if asTab { tabbed } else { card }''',
+                '''    var body: AnyView {
+        AnyView(Group {
+            if asTab { tabbed } else { card }''', settings)
+            s = one(s,
+                '''        .onChange(of: page) { _, page in if page == .whatsNew { sawNews() } }
+    }''',
+                '''        .onChange(of: page) { _, page in if page == .whatsNew { sawNews() } })
+    }''', settings)
+            changes['Settings.swift'] = s
+        # The root AnyView alone does not stop the compiler expanding
+        # every category's generic control type into every settings row.
+        # Erase each category at the dispatch boundary and the auxiliary
+        # row content separately; retain all native control implementations.
+        s = changes['Settings.swift']
+        if 'private func pageControl(_ item: SettingsItem) -> AnyView' not in s:
+            s = one(s,
+                '''    @ViewBuilder
+    private func pageControl(_ item: SettingsItem) -> some View {
+        switch item.page {
+        case .general: generalControl(item.id)
+        case .appearance: appearanceControl(item.id)
+        case .themes: ThemesPage(prefs: prefs)
+        case .tabs: tabsControl(item.id)
+        case .browsing: browsingControl(item.id)
+        case .spaces: spacesControl(item.id)
+        case .passwords, .privacy: keptControl(item.id)
+        case .keyboard, .about: otherControl(item.id)
+        default: EmptyView()
+        }
+    }''',
+                '''    private func pageControl(_ item: SettingsItem) -> AnyView {
+        switch item.page {
+        case .general: return AnyView(generalControl(item.id))
+        case .appearance: return AnyView(appearanceControl(item.id))
+        case .themes: return AnyView(ThemesPage(prefs: prefs))
+        case .tabs: return AnyView(tabsControl(item.id))
+        case .browsing: return AnyView(browsingControl(item.id))
+        case .spaces: return AnyView(spacesControl(item.id))
+        case .passwords, .privacy: return AnyView(keptControl(item.id))
+        case .keyboard, .about: return AnyView(otherControl(item.id))
+        default: return AnyView(EmptyView())
+        }
+    }''', settings)
+            s = one(s,
+                '''    @ViewBuilder
+    private func after(_ item: SettingsItem, searched: Bool) -> some View {''',
+                '''    private func after(_ item: SettingsItem, searched: Bool) -> AnyView {
+        AnyView(adaptiveAfterContent(item, searched: searched))
+    }
+
+    @ViewBuilder
+    private func adaptiveAfterContent(_ item: SettingsItem, searched: Bool) -> some View {''', settings)
+            changes['Settings.swift'] = s
 
     # Keep upstream release checks on by default; block binary replacement.
     updater = paths['Updater.swift']; s = changes['Updater.swift']
@@ -641,6 +755,14 @@ struct Omnibox: View {
               washOnTile: active, hoverOnTile: hover, muted: muted,
               faint: muted.opacity(0.62))
     }''', design_path)
+        # 1.0.26 adds a separate live fill for compact, mark-only tabs.
+        # Match upstream's light/dark policy without flattening its geometry.
+        if 'let markLive: Color' in design:
+            module_sources['AdaptiveChrome.swift'] = one(
+                module_sources['AdaptiveChrome.swift'],
+                'Greys(wash: active, hover: hover, tile: tile, pinLive: pin,\n',
+                'Greys(wash: active, hover: hover, tile: tile, pinLive: pin, markLive: dark ? pin : active,\n',
+                design_path)
     elif 'struct Greys' in design and 'let wash: Color' in design and 'let pinLive: Color' in design:
         # Original four-color Greys initializer.
         pass
@@ -670,7 +792,7 @@ struct Omnibox: View {
         target = root / name
         if not target.is_file() or target.read_text(encoding='utf8') != content:
             target.write_text(content, encoding='utf8')
-    print('Applied Search Adaptive Chrome v0.9.2 (9 integration files + 2 modules).')
+    print('Applied Search Adaptive Chrome v0.11 (9 integration files + 2 modules).')
     print('Enable before launch: defaults write com.officecommun.search adaptive.chrome.enabled -bool true')
 
 
