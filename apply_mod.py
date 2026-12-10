@@ -641,6 +641,50 @@ struct Omnibox: View {
                 '''        .onChange(of: page) { _, page in if page == .whatsNew { sawNews() } })
     }''', settings)
             changes['Settings.swift'] = s
+        # The root AnyView alone does not stop the compiler expanding
+        # every category's generic control type into every settings row.
+        # Erase each category at the dispatch boundary and the auxiliary
+        # row content separately; retain all native control implementations.
+        s = changes['Settings.swift']
+        if 'private func pageControl(_ item: SettingsItem) -> AnyView' not in s:
+            s = one(s,
+                '''    @ViewBuilder
+    private func pageControl(_ item: SettingsItem) -> some View {
+        switch item.page {
+        case .general: generalControl(item.id)
+        case .appearance: appearanceControl(item.id)
+        case .themes: ThemesPage(prefs: prefs)
+        case .tabs: tabsControl(item.id)
+        case .browsing: browsingControl(item.id)
+        case .spaces: spacesControl(item.id)
+        case .passwords, .privacy: keptControl(item.id)
+        case .keyboard, .about: otherControl(item.id)
+        default: EmptyView()
+        }
+    }''',
+                '''    private func pageControl(_ item: SettingsItem) -> AnyView {
+        switch item.page {
+        case .general: return AnyView(generalControl(item.id))
+        case .appearance: return AnyView(appearanceControl(item.id))
+        case .themes: return AnyView(ThemesPage(prefs: prefs))
+        case .tabs: return AnyView(tabsControl(item.id))
+        case .browsing: return AnyView(browsingControl(item.id))
+        case .spaces: return AnyView(spacesControl(item.id))
+        case .passwords, .privacy: return AnyView(keptControl(item.id))
+        case .keyboard, .about: return AnyView(otherControl(item.id))
+        default: return AnyView(EmptyView())
+        }
+    }''', settings)
+            s = one(s,
+                '''    @ViewBuilder
+    private func after(_ item: SettingsItem, searched: Bool) -> some View {''',
+                '''    private func after(_ item: SettingsItem, searched: Bool) -> AnyView {
+        AnyView(adaptiveAfterContent(item, searched: searched))
+    }
+
+    @ViewBuilder
+    private func adaptiveAfterContent(_ item: SettingsItem, searched: Bool) -> some View {''', settings)
+            changes['Settings.swift'] = s
 
     # Keep upstream release checks on by default; block binary replacement.
     updater = paths['Updater.swift']; s = changes['Updater.swift']
