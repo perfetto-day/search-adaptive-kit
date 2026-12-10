@@ -621,6 +621,27 @@ struct Omnibox: View {
             groups(of: page)''', settings)
         changes['Settings.swift'] = s
 
+    # Xcode's newer Swift compiler can infer SettingsPanel.Body in terms
+    # of itself (OpaqueTypeInference), as reported with Search 1.0.28.
+    # Give only this root view a concrete type boundary. Keep all existing
+    # modifiers, navigation, identity, and native settings rows intact.
+    if 'HomeBlend(mix: browser.washMix, atRest: browser.homeBehindChrome)' in changes['App.swift']:
+        s = changes['Settings.swift']
+        if '    var body: AnyView {\n        AnyView(Group {' not in s:
+            s = one(s,
+                '''    var body: some View {
+        Group {
+            if asTab { tabbed } else { card }''',
+                '''    var body: AnyView {
+        AnyView(Group {
+            if asTab { tabbed } else { card }''', settings)
+            s = one(s,
+                '''        .onChange(of: page) { _, page in if page == .whatsNew { sawNews() } }
+    }''',
+                '''        .onChange(of: page) { _, page in if page == .whatsNew { sawNews() } })
+    }''', settings)
+            changes['Settings.swift'] = s
+
     # Keep upstream release checks on by default; block binary replacement.
     updater = paths['Updater.swift']; s = changes['Updater.swift']
     if 'AdaptiveChrome.updateChecksEnabled' not in s:
