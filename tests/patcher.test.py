@@ -369,6 +369,15 @@ def blended_upstream_fixture():
         '        .background { ' + panel + ' }'
     )
     newer['Design.swift'] = newer['Design.swift'].replace('    let faint: Color', '    let faint: Color\n    var bold = false')
+    newer['Settings.swift'] += '''
+    var body: some View {
+        Group {
+            if asTab { tabbed } else { card }
+        }
+        .onChange(of: browser.settingsFind) { _, _ in finding = true }
+        .onChange(of: page) { _, page in if page == .whatsNew { sawNews() } }
+    }
+'''
     return newer
 
 
@@ -509,6 +518,12 @@ def check():
         assert 'HomeBackground()' in app
         assert side.count('AdaptiveChromeSurface(browser: browser, fallback: onFrame ? Palette.frame : Palette.ground)') == 2
         assert 'Palette.ground.opacity(HomeBackground.chromeTint)' in side
+        settings = first['Settings.swift'].decode()
+        assert 'var body: AnyView {\n        AnyView(Group {' in settings
+        assert 'if asTab { tabbed } else { card }' in settings
+        assert '.onChange(of: browser.settingsFind)' in settings
+        assert '.onChange(of: page) { _, page in if page == .whatsNew { sawNews() } })' in settings
+        assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in settings
         assert omni.count('if let palette = actualAdaptive {') == 2
         assert omni.count('.fill(palette.searchField)') == 2
         assert omni.count('PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)') == 2
