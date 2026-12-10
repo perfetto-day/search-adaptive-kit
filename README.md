@@ -76,9 +76,9 @@ git pull --ff-only
 
 Official Search release **checks and in-app announcements are enabled by default**. The modified app will **not install** official Search binaries automatically because they would erase the adaptive modifications. Check for a newer compatible kit release, then rebuild. An upstream announcement does not mean the newest Search commit is compatible. You can turn background checks off; manual checks remain available.
 
-### Pinned upstream (v0.10)
+### Pinned upstream (v0.11)
 
-The kit now builds the exact Search commit in `UPSTREAM_REVISION` by default, both from Terminal and in-app. The compatibility pin is `9c20e42` (Search 1.0.26, December 6, 2026). It includes Search's updated UI and Liquid Glass support; changes after that commit, including potential security fixes, require a new tested pin. New pins must pass the native macOS build before being promoted to main. The separate scheduled upstream probe reports patch drift without breaking the stable build.
+The kit now builds the exact Search commit in `UPSTREAM_REVISION` by default, both from Terminal and in-app. The compatibility pin is `258ef5b` (Search 1.0.28, December 9, 2026). It includes Search's updated UI and Liquid Glass support; changes after that commit, including potential security fixes, require a new tested pin. New pins must pass the native macOS build before being promoted to main. The separate scheduled upstream probe reports patch drift without breaking the stable build.
 
 For development only, try the latest Search with:
 
@@ -144,7 +144,7 @@ The tests cover patch application and JavaScript color heuristics. GitHub Action
 
 ## Project status
 
-**Experimental v0.10** — an independent prototype, not a signed, verified browser release. Expect rough edges. The separate app may use Search's existing application identity and profile settings: back up your browser data before the first run. Do not treat this as an isolated browser security profile.
+**Experimental v0.11** — an independent prototype, not a signed, verified browser release. Expect rough edges. The separate app may use Search's existing application identity and profile settings: back up your browser data before the first run. Do not treat this as an isolated browser security profile.
 
 Contributions and bug reports are welcome, especially reproducible color mismatches and upstream patch conflicts. See [Contributing](CONTRIBUTING.md).
 
