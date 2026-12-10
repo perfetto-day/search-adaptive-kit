@@ -332,6 +332,46 @@ def compact_upstream_fixture():
     return newer
 
 
+
+def blended_upstream_fixture():
+    """Search 1.0.28 adds HomeBlend and PanelGround on native surfaces."""
+    newer = compact_upstream_fixture()
+    newer['App.swift'] = newer['App.swift'].replace(
+        '                cards ? Palette.frame : Palette.ground',
+        '''            if browser.homeCanShow {
+                HomeBlend(mix: browser.washMix, atRest: browser.homeBehindChrome) {
+                    cards ? Palette.frame : Palette.ground
+                } home: {
+                    HomeBackground()
+                }
+            } else {
+                cards ? Palette.frame : Palette.ground
+            }'''
+    )
+    newer['Side.swift'] = newer['Side.swift'].replace(
+        '                onFrame ? Palette.frame : Palette.ground\n                if landing { greys.hover }',
+        '''                if browser.homeCanShow && !browser.folded {
+                    HomeBlend(mix: browser.washMix, atRest: overHome) {
+                        if browser.columnGround { onFrame ? Palette.frame : Palette.ground }
+                    } home: {
+                        Palette.ground.opacity(HomeBackground.chromeTint)
+                    }
+                } else if browser.columnGround {
+                    onFrame ? Palette.frame : Palette.ground
+                }
+                if landing { greys.hover }'''
+    )
+    panel = 'PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)'
+    newer['Omnibox.swift'] = newer['Omnibox.swift'].replace(
+        '                        .fill(Palette.ground)', '                    ' + panel
+    ).replace(
+        '        .background(Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))',
+        '        .background { ' + panel + ' }'
+    )
+    newer['Design.swift'] = newer['Design.swift'].replace('    let faint: Color', '    let faint: Color\n    var bold = false')
+    return newer
+
+
 def write_fixture(root, fixture=SOURCES):
     src = root/'Sources'/'Search'
     src.mkdir(parents=True)
@@ -366,7 +406,7 @@ def check():
         assert 'Greys(wash: active, hover: hover, tile: tile, pinLive: pin)' in first['AdaptiveChrome.swift'].decode()
         assert 'washOnTile: active' not in first['AdaptiveChrome.swift'].decode()
         assert 'shade: AdaptiveChrome.parse(shade)' in first['Tab.swift'].decode()
-        assert 'Search Adaptive v0.10' in first['Tab.swift'].decode()
+        assert 'Search Adaptive v0.11' in first['Tab.swift'].decode()
         assert 'AdaptiveSettingsPanel(browser: browser)' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveUpdateSettingsPanel() }' in first['Settings.swift'].decode()
@@ -452,6 +492,35 @@ def check():
         apply(repo, KIT)
         assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
 
+
+    # 1.0.28: both HomeBlend regular branches are tinted, while native
+    # Home and glass fallback remain intact. Search and list use one palette.
+    with TemporaryDirectory() as t:
+        repo=Path(t)/'repo'
+        src=write_fixture(repo, blended_upstream_fixture())
+        apply(repo, KIT)
+        first={p.name:p.read_bytes() for p in src.glob('*.swift')}
+        app=first['App.swift'].decode()
+        side=first['Side.swift'].decode()
+        omni=first['Omnibox.swift'].decode()
+        chrome=first['AdaptiveChrome.swift'].decode()
+        assert app.count('AdaptiveChromeSurface(browser: browser, fallback: cards ? Palette.frame : Palette.ground)') == 2
+        assert 'HomeBlend(mix: browser.washMix, atRest: browser.homeBehindChrome)' in app
+        assert 'HomeBackground()' in app
+        assert side.count('AdaptiveChromeSurface(browser: browser, fallback: onFrame ? Palette.frame : Palette.ground)') == 2
+        assert 'Palette.ground.opacity(HomeBackground.chromeTint)' in side
+        assert omni.count('if let palette = actualAdaptive {') == 2
+        assert omni.count('.fill(palette.searchField)') == 2
+        assert omni.count('PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)') == 2
+        assert 'private var actualAdaptive: AdaptiveChromePalette? { adaptiveLive.palette }' in omni
+        assert 'isWeb ? report : Self()' in chrome
+        assert 'launching: browser.launching' not in chrome
+        assert 'AdaptiveChromeNewTabLabel(hovering: plussed)' in first['TabBar.swift'].decode()
+        assert 'AdaptiveChromeTopShade' in app
+        assert 'AdaptiveChromeTopCornerCutouts(browser: browser)' in app
+        apply(repo, KIT)
+        assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
+
     with TemporaryDirectory() as t:
         repo=Path(t)/'repo'
         src=write_fixture(repo)
@@ -462,6 +531,6 @@ def check():
         else:raise AssertionError('Broken upstream anchor did not fail')
         after={p.name:p.read_bytes() for p in src.glob('*.swift')}
         assert before==after,'Partially wrote sources before failing'
-    print('PASS: legacy, November and Search 1.0.26 anchors, repeatable patch, fail-closed drift handling')
+    print('PASS: legacy, November, Search 1.0.26 and 1.0.28 anchors, repeatable patch, fail-closed drift handling')
 
 if __name__=='__main__':check()
