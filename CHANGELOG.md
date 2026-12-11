@@ -1,5 +1,10 @@
 # Search Adaptive Kit — Changelog
 
+## v0.11.1 — Blank tab chrome
+
+- Do not dim the tab bar or sidebar when the actual blank tab's address field is visible. Floating search over existing pages still uses the adaptive search scrim. Native light/dark and Home appearance remain unchanged.
+- Keep Search pinned to the tested 1.0.28 revision.
+
 ## v0.11 — Search 1.0.28 compatibility
 
 - Pin Search `258ef5bfd05bcf4040fef0c6c258e0f8a5ee3333` (1.0.28, December 9, 2026).
