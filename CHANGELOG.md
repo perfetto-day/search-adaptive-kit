@@ -1,5 +1,10 @@
 # Search Adaptive Kit — Changelog
 
+## v0.11.2 — Search 1.0.29 release
+
+- Pin the released Search 1.0.29 revision `20f73017c4725b8233db9461af57e953310da991` (December 13, 2026), not unreleased main. Includes upstream fixes for the bookmarks bar under horizontal tabs, sidebar address centering and settings row budget.
+- Keep the existing adaptive chrome, blank-tab shade, search overlay and Swift settings compatibility logic unchanged. Gate promotion on the existing native macOS build and regressions.
+
 ## v0.11.1 — Blank tab chrome
 
 - Do not dim the tab bar or sidebar when the actual blank tab's address field is visible. Floating search over existing pages still uses the adaptive search scrim. Native light/dark and Home appearance remain unchanged.
