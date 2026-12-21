@@ -238,6 +238,43 @@ def apply(repo: Path, kit: Path) -> None:
                  browser: browser)''', app)
         changes['App.swift'] = s
 
+    # Search 1.0.30's ContentView added more SwiftUI modifiers and
+    # notifications; Xcode times out inferring the resulting giant generic
+    # expression (reported at the final onAppear/watchKeys). Split at
+    # existing boundaries using opaque View properties, without changing
+    # modifier order, state ownership, identity, or event callbacks.
+    if modern_ui and 'struct ContentView: View {' in s and '.onChange(of: browser.prefs.glassPages)' in s:
+        if 'private var adaptiveWindowLayers: some View' not in s:
+            s = one(s,
+                '    var body: some View {\n        let _ = Bench.count("content")\n        window_',
+                '    private var adaptiveWindowLayers: some View {\n        window_', app)
+            s = one(s,
+                '            .overlay { panels }',
+                '            .overlay { panels }\n    }\n\n'
+                '    private var adaptiveWindowChrome: some View {\n        adaptiveWindowLayers', app)
+            s = one(s,
+                '            .background(windowSetup)',
+                '            .background(windowSetup)\n    }\n\n'
+                '    private var adaptiveWindowAppearance: some View {\n        adaptiveWindowChrome', app)
+            # Include the upstream explanation of the notification when
+            # present, so it remains adjacent to the existing modifier.
+            event = '            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification))'
+            comment = '            // Stepping away to another app:'
+            if comment in s:
+                event = comment
+            s = one(s, event,
+                '    }\n\n    private var adaptiveWindowEvents: some View {\n'
+                '        adaptiveWindowAppearance\n' + event, app)
+            event = '            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification))'
+            s = one(s, event,
+                '    }\n\n    private var adaptiveWindowScreenEvents: some View {\n'
+                '        adaptiveWindowEvents\n' + event, app)
+            event = '            .onChange(of: browser.fieldShowing) { _, showing in'
+            s = one(s, event,
+                '    }\n\n    var body: some View {\n        let _ = Bench.count("content")\n'
+                '        adaptiveWindowScreenEvents\n' + event, app)
+            changes['App.swift'] = s
+
     # Native AppKit rounding: SwiftUI-only clipping can leave WKWebView square.
     # Preserve the card's four-corner behavior and round only the top corners
     # of an edge-to-edge page beneath the horizontal tab bar.

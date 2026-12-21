@@ -430,6 +430,27 @@ def arc_upstream_fixture():
                                  : greys.bold ? Palette.ground : greys.wash)
                 .fill(isArc ? (scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045)) : greys.hover)
 '''
+    # Production ContentView now has a long chain of overlays, appearance
+    # updates and window notifications. Exercise the exact split boundaries.
+    newer['App.swift'] = newer['App.swift'].replace(
+        '            .overlay { field }',
+        '''struct ContentView: View {
+    var body: some View {
+        let _ = Bench.count("content")
+        window_
+            .overlay { field }
+            .overlay { panels }
+            .overlay { switcherOverlay }
+            .background(windowSetup)
+            .onChange(of: browser.prefs.sidebar) { _, _ in }
+            .onChange(of: browser.prefs.glassPages) { _, _ in }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in }
+            .onChange(of: browser.fieldShowing) { _, showing in }
+        .onAppear { watchKeys() }
+    }
+}'''
+    )
     newer['Omnibox.swift'] = newer['Omnibox.swift'].replace(
         '        self.typing = browser.typing\n        self.over = over',
         '        self.typing = browser.typing\n        self.prefs = browser.prefs\n        self.over = over'
@@ -607,6 +628,17 @@ def check():
         src=write_fixture(repo, arc_upstream_fixture())
         apply(repo, KIT)
         first={p.name:p.read_bytes() for p in src.glob('*.swift')}
+        app=first['App.swift'].decode()
+        for helper in ('adaptiveWindowLayers', 'adaptiveWindowChrome',
+                       'adaptiveWindowAppearance', 'adaptiveWindowEvents',
+                       'adaptiveWindowScreenEvents'):
+            assert f'private var {helper}: some View' in app
+        assert app.count('Bench.count("content")') == 1
+        assert app.index('AdaptiveChromeTopShade') < app.index('.overlay { field }') < app.index('.overlay { panels }')
+        assert app.index('.background(windowSetup)') < app.index('.onChange(of: browser.prefs.sidebar)')
+        assert app.index('didResignActiveNotification') < app.index('willEnterFullScreenNotification')
+        assert app.index('willEnterFullScreenNotification') < app.index('.onChange(of: browser.fieldShowing)')
+        assert 'var body: some View {\n        let _ = Bench.count("content")\n        adaptiveWindowScreenEvents' in app
         side=first['Side.swift'].decode()
         assert '.environment(\\.arcSidebar, arc)' in side
         assert 'if isArc {' in side
