@@ -399,6 +399,68 @@ def blended_upstream_fixture():
     return newer
 
 
+def arc_upstream_fixture():
+    """Search 1.0.30 adds an independent Arc sidebar environment and row style."""
+    newer = blended_upstream_fixture()
+    newer['Side.swift'] = newer['Side.swift'].replace(
+        '        .environment(\\.greys, greys)\n        .frame(width: width)',
+        '        .environment(\\.greys, greys)\n        .environment(\\.arcSidebar, arc)\n        .frame(width: width)'
+    ).replace(
+        '''    private var colour: Color {
+        if live || prefs.highContrastText {
+            return putAway ? Palette.ink.opacity(0.45) : Palette.ink
+        }
+        let colour = hovering ? Palette.ink.opacity(0.7) : greys.muted
+        return putAway ? colour.opacity(0.45) : colour
+    }''',
+        '''    private var ink: Color {
+        if live || prefs.highContrastText { return Palette.ink }
+        if isArc {
+            return hovering ? Palette.ink.opacity(0.92) : Palette.ink.opacity(0.76)
+        }
+        return hovering ? Palette.ink.opacity(0.7) : greys.muted
+    }'''
+    ).replace(
+        '            .foregroundStyle(hovering ? Palette.ink.opacity(0.7) : greys.faint)',
+        '            .foregroundStyle(arc ? (hovering ? Palette.ink.opacity(0.92) : Palette.ink.opacity(0.68))\n                             : (hovering ? Palette.ink.opacity(0.7) : greys.faint))'
+    )
+    newer['Side.swift'] += '''
+                Rectangle().fill(liquid ? Color.clear
+                                 : isArc ? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92))
+                                 : greys.bold ? Palette.ground : greys.wash)
+                .fill(isArc ? (scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045)) : greys.hover)
+'''
+    # Production ContentView now has a long chain of overlays, appearance
+    # updates and window notifications. Exercise the exact split boundaries.
+    newer['App.swift'] = newer['App.swift'].replace(
+        '            .overlay { field }',
+        '''struct ContentView: View {
+    var body: some View {
+        let _ = Bench.count("content")
+        window_
+            .overlay { field }
+            .overlay { panels }
+            .overlay { switcherOverlay }
+            .background(windowSetup)
+            .onChange(of: browser.prefs.sidebar) { _, _ in }
+            .onChange(of: browser.prefs.glassPages) { _, _ in }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in }
+            .onChange(of: browser.fieldShowing) { _, showing in }
+        .onAppear { watchKeys() }
+    }
+}'''
+    )
+    newer['Omnibox.swift'] = newer['Omnibox.swift'].replace(
+        '        self.typing = browser.typing\n        self.over = over',
+        '        self.typing = browser.typing\n        self.prefs = browser.prefs\n        self.over = over'
+    ).replace(
+        '                    PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)',
+        '                    PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14 * scale)\n                        .opacity(1 - clarity * 0.7)'
+    )
+    return newer
+
+
 def write_fixture(root, fixture=SOURCES):
     src = root/'Sources'/'Search'
     src.mkdir(parents=True)
@@ -433,7 +495,7 @@ def check():
         assert 'Greys(wash: active, hover: hover, tile: tile, pinLive: pin)' in first['AdaptiveChrome.swift'].decode()
         assert 'washOnTile: active' not in first['AdaptiveChrome.swift'].decode()
         assert 'shade: AdaptiveChrome.parse(shade)' in first['Tab.swift'].decode()
-        assert 'Search Adaptive v0.11.2' in first['Tab.swift'].decode()
+        assert 'Search Adaptive v0.12.0' in first['Tab.swift'].decode()
         assert 'AdaptiveSettingsPanel(browser: browser)' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveUpdateSettingsPanel() }' in first['Settings.swift'].decode()
@@ -560,6 +622,37 @@ def check():
         apply(repo, KIT)
         assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
 
+    # 1.0.30: Arc layout and colours must coexist with site-aware palettes.
+    with TemporaryDirectory() as t:
+        repo=Path(t)/'repo'
+        src=write_fixture(repo, arc_upstream_fixture())
+        apply(repo, KIT)
+        first={p.name:p.read_bytes() for p in src.glob('*.swift')}
+        app=first['App.swift'].decode()
+        for helper in ('adaptiveWindowLayers', 'adaptiveWindowChrome',
+                       'adaptiveWindowAppearance', 'adaptiveWindowEvents',
+                       'adaptiveWindowScreenEvents'):
+            assert f'private var {helper}: some View' in app
+        assert app.count('Bench.count("content")') == 1
+        assert app.index('AdaptiveChromeTopShade') < app.index('.overlay { field }') < app.index('.overlay { panels }')
+        assert app.index('.background(windowSetup)') < app.index('.onChange(of: browser.prefs.sidebar)')
+        assert app.index('didResignActiveNotification') < app.index('willEnterFullScreenNotification')
+        assert app.index('willEnterFullScreenNotification') < app.index('.onChange(of: browser.fieldShowing)')
+        assert 'var body: some View {\n        let _ = Bench.count("content")\n        adaptiveWindowScreenEvents' in app
+        side=first['Side.swift'].decode()
+        assert '.environment(\\.arcSidebar, arc)' in side
+        assert 'if isArc {' in side
+        assert 'return hovering ? ink.opacity(0.92) : ink.opacity(0.76)' in side
+        assert 'adaptive?.active ?? (scheme == .dark ? Color.white.opacity(0.16)' in side
+        assert 'adaptive?.hover ?? (scheme == .dark ? Color.white.opacity(0.07)' in side
+        assert 'arc ? (hovering ? (adaptive?.ink ?? Palette.ink).opacity(0.92)' in side
+        omni=first['Omnibox.swift'].decode()
+        assert 'self.prefs = browser.prefs' in omni
+        assert 'RoundedRectangle(cornerRadius: 14 * scale, style: .continuous).fill(palette.searchField)' in omni
+        assert 'cornerRadius: 14 * scale)\n                            .opacity(1 - clarity * 0.7)' in omni
+        apply(repo, KIT)
+        assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
+
     with TemporaryDirectory() as t:
         repo=Path(t)/'repo'
         src=write_fixture(repo)
@@ -570,6 +663,6 @@ def check():
         else:raise AssertionError('Broken upstream anchor did not fail')
         after={p.name:p.read_bytes() for p in src.glob('*.swift')}
         assert before==after,'Partially wrote sources before failing'
-    print('PASS: legacy, November, Search 1.0.26 and 1.0.28 anchors, repeatable patch, fail-closed drift handling')
+    print('PASS: legacy, November, Search 1.0.26, 1.0.28 and 1.0.30 anchors, repeatable patch, fail-closed drift handling')
 
 if __name__=='__main__':check()

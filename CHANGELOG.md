@@ -1,5 +1,13 @@
 # Search Adaptive Kit — Changelog
 
+## v0.12.0 — Search 1.0.30 compatibility
+
+- Pin the official release tag v1.0.30 (`da77e7424f61bd56fe908bc0b00d6252b0d87868`, December 21, 2026), including upstream's signed-feed key changes.
+- Preserve the new Arc sidebar environment and raised-tab geometry; use adaptive active, hover, and ink colours whenever the visible site has a palette.
+- Adapt the new scaled Omnibox field and its preferences initialization; preserve native glass and transparency when no site palette is available.
+- Split the long ContentView modifier chain at opaque SwiftUI view boundaries to avoid Xcode type-check timeouts, while retaining the original modifier order and window lifecycle.
+- Extend patcher regression coverage for the changed anchors and retain the existing updater protections, blank-tab and floating-search policy.
+
 ## v0.11.2 — Search 1.0.29 release
 
 - Pin the released Search 1.0.29 revision `20f73017c4725b8233db9461af57e953310da991` (December 13, 2026), not unreleased main. Includes upstream fixes for the bookmarks bar under horizontal tabs, sidebar address centering and settings row budget.
