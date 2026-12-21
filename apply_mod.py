@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search Adaptive v0.11.2 overlay. Validates all anchors before touching files.
+"""Search Adaptive v0.12.0 overlay. Validates all anchors before touching files.
 
 Works against a clean upstream checkout; safe to run twice on the same checkout.
 The update script restores the kit's pinned upstream revision first so a new release is never
@@ -36,7 +36,7 @@ def apply(repo: Path, kit: Path) -> None:
             '    @Published private(set) var cover: NSImage?',
             '''    @Published private(set) var cover: NSImage?
 
-    // Search Adaptive v0.11.2. Only the active Tab's report is drawn in the chrome.
+    // Search Adaptive v0.12.0. Only the active Tab's report is drawn in the chrome.
     @Published private(set) var adaptiveChromeReport = AdaptiveChromeReport()
     private let adaptiveChromeRelay = AdaptiveChromeRelay()
     private var adaptiveChromeGeneration = 0
@@ -307,10 +307,18 @@ def apply(repo: Path, kit: Path) -> None:
 
     side = paths['Side.swift']; s = changes['Side.swift']
     if 'AdaptiveChromeStyle(browser: browser, greys: greys)' not in s:
-        s = one(s,
-            '        .environment(\\.greys, greys)\n        .frame(width: width)',
-            '''        .modifier(AdaptiveChromeStyle(browser: browser, greys: greys))
-        .frame(width: width)''', side)
+        # Search 1.0.30 inserts the Arc sidebar environment between Greys
+        # and the width modifier. Preserve it and let the adaptive modifier
+        # provide Greys as before.
+        arc_env = '        .environment(\\.arcSidebar, arc)\n'
+        sidebar_style = '        .environment(\\.greys, greys)\n'
+        width = '        .frame(width: width)'
+        if sidebar_style + arc_env + width in s:
+            s = one(s, sidebar_style + arc_env + width,
+                '        .modifier(AdaptiveChromeStyle(browser: browser, greys: greys))\n' + arc_env + width, side)
+        else:
+            s = one(s, sidebar_style + width,
+                '        .modifier(AdaptiveChromeStyle(browser: browser, greys: greys))\n' + width, side)
         # Search 2026-11 split the resting background and drop hover into
         # distinct ZStack layers. Preserve their order (especially SpaceWash).
         old_ground = '                landing ? greys.hover : onFrame ? Palette.frame : Palette.ground'
@@ -385,6 +393,32 @@ def apply(repo: Path, kit: Path) -> None:
         let colour = hovering ? ink.opacity(0.7) : (adaptive?.muted ?? greys.muted)
         return putAway ? colour.opacity(0.45) : colour
     }''', side)
+        elif 'if isArc {\n            return hovering ? Palette.ink.opacity(0.92)' in s:
+            s = one(s,
+                '''    private var ink: Color {
+        if live || prefs.highContrastText { return Palette.ink }
+        if isArc {
+            return hovering ? Palette.ink.opacity(0.92) : Palette.ink.opacity(0.76)
+        }
+        return hovering ? Palette.ink.opacity(0.7) : greys.muted
+    }''',
+                '''    private var ink: Color {
+        let ink = adaptive?.ink ?? Palette.ink
+        if live || prefs.highContrastText { return ink }
+        if isArc {
+            return hovering ? ink.opacity(0.92) : ink.opacity(0.76)
+        }
+        return hovering ? ink.opacity(0.7) : (adaptive?.muted ?? greys.muted)
+    }''', side)
+            # Keep the optional Arc raised-card geometry and native colours
+            # when no site palette exists; never paint a white active card
+            # over an adaptive dark or coloured sidebar.
+            s = one(s,
+                'isArc ? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92))',
+                'isArc ? (adaptive?.active ?? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92)))', side)
+            s = one(s,
+                'isArc ? (scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045))',
+                'isArc ? (adaptive?.hover ?? (scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045)))', side)
         elif modern_ui:
             s = one(s,
                 '''    private var ink: Color {
@@ -420,6 +454,12 @@ def apply(repo: Path, kit: Path) -> None:
         elif current_quiet in s:
             s = one(s, current_quiet,
                 '            .foregroundStyle(hovering ? (adaptive?.ink ?? Palette.ink).opacity(0.7) : (adaptive?.muted ?? greys.faint))', side)
+        elif '            .foregroundStyle(arc ? (hovering ? Palette.ink.opacity(0.92)' in s:
+            s = one(s,
+                '''            .foregroundStyle(arc ? (hovering ? Palette.ink.opacity(0.92) : Palette.ink.opacity(0.68))
+                             : (hovering ? Palette.ink.opacity(0.7) : greys.faint))''',
+                '''            .foregroundStyle(arc ? (hovering ? (adaptive?.ink ?? Palette.ink).opacity(0.92) : (adaptive?.ink ?? Palette.ink).opacity(0.68))
+                             : (hovering ? (adaptive?.ink ?? Palette.ink).opacity(0.7) : (adaptive?.muted ?? greys.faint)))''', side)
         else:
             raise RuntimeError('Side.swift: unknown Quiet text colour structure')
         changes['Side.swift'] = s
@@ -521,9 +561,17 @@ struct Omnibox: View {
         guard AdaptiveChrome.enabled, AdaptiveChrome.searchTint else { return nil }
         return actualAdaptive?.searchScrim ?? AdaptiveChrome.neutralSearchScrim(inheritedScheme)
     }''', omnibox)
-        s = one(s,
-            '        self.typing = browser.typing\n        self.over = over',
-            '        self.typing = browser.typing\n        _adaptiveLive = ObservedObject(wrappedValue: AdaptiveChromeLive.shared(for: browser))\n        self.over = over', omnibox)
+        typing_init = '        self.typing = browser.typing\n'
+        prefs_init = '        self.prefs = browser.prefs\n'
+        over_init = '        self.over = over'
+        if typing_init + prefs_init + over_init in s:
+            s = one(s, typing_init + prefs_init + over_init,
+                typing_init + prefs_init +
+                '        _adaptiveLive = ObservedObject(wrappedValue: AdaptiveChromeLive.shared(for: browser))\n' + over_init, omnibox)
+        else:
+            s = one(s, typing_init + over_init,
+                typing_init +
+                '        _adaptiveLive = ObservedObject(wrappedValue: AdaptiveChromeLive.shared(for: browser))\n' + over_init, omnibox)
         s = one(s,
             '        .allowsHitTesting(browser.fieldShowing)',
             '''        .allowsHitTesting(browser.fieldShowing)
@@ -541,7 +589,17 @@ struct Omnibox: View {
         # Retain it when adaptive colors are unavailable; otherwise both
         # surfaces must use the visible site's palette (not glass or white).
         panel = 'PanelGround(glassy: browser.glassy, style: browser.prefs.glassStyle, cornerRadius: 14)'
-        if panel in s:
+        scaled_panel = panel.replace('cornerRadius: 14)', 'cornerRadius: 14 * scale)')
+        scaled_ground = '                    ' + scaled_panel + '\n                        .opacity(1 - clarity * 0.7)'
+        if scaled_ground in s:
+            s = one(s, scaled_ground,
+                '''                    if let palette = actualAdaptive {
+                        RoundedRectangle(cornerRadius: 14 * scale, style: .continuous).fill(palette.searchField)
+                    } else {
+                        ''' + scaled_panel + '''
+                            .opacity(1 - clarity * 0.7)
+                    }''', omnibox)
+        elif panel in s:
             s = one(s,
                 '                    ' + panel,
                 '''                    if let palette = actualAdaptive {
@@ -792,7 +850,7 @@ struct Omnibox: View {
         target = root / name
         if not target.is_file() or target.read_text(encoding='utf8') != content:
             target.write_text(content, encoding='utf8')
-    print('Applied Search Adaptive Chrome v0.11.2 (9 integration files + 2 modules).')
+    print('Applied Search Adaptive Chrome v0.12.0 (9 integration files + 2 modules).')
     print('Enable before launch: defaults write com.officecommun.search adaptive.chrome.enabled -bool true')
 
 
