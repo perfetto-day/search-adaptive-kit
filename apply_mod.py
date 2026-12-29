@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search Adaptive v0.12.0 overlay. Validates all anchors before touching files.
+"""Search Adaptive v0.12.1 overlay. Validates all anchors before touching files.
 
 Works against a clean upstream checkout; safe to run twice on the same checkout.
 The update script restores the kit's pinned upstream revision first so a new release is never
@@ -36,7 +36,7 @@ def apply(repo: Path, kit: Path) -> None:
             '    @Published private(set) var cover: NSImage?',
             '''    @Published private(set) var cover: NSImage?
 
-    // Search Adaptive v0.12.0. Only the active Tab's report is drawn in the chrome.
+    // Search Adaptive v0.12.1. Only the active Tab's report is drawn in the chrome.
     @Published private(set) var adaptiveChromeReport = AdaptiveChromeReport()
     private let adaptiveChromeRelay = AdaptiveChromeRelay()
     private var adaptiveChromeGeneration = 0
@@ -183,8 +183,12 @@ def apply(repo: Path, kit: Path) -> None:
                     .modifier(AdaptiveChromeSearchContext(browser: browser))""", app)
         # Window-level top strip shade is composited above tabs/buttons but
         # before the search field. A TabBar-only overlay missed native chrome.
-        s = one(s,
-            '            .overlay { field }',
+        # Search 1.0.31 moves the field with the space swipe. Keep its
+        # wrapper intact and composite our shade immediately underneath.
+        field_overlay = '            .overlay { SwipeSided(side: browser.aheadDrawn) { _ in field } }'
+        if field_overlay not in s:
+            field_overlay = '            .overlay { field }'
+        s = one(s, field_overlay,
             """            .overlay(alignment: .top) {
                 if !browser.prefs.sidebar && fullscreenTab == nil {
                     AdaptiveChromeTopShade(browser: browser)
@@ -192,7 +196,7 @@ def apply(repo: Path, kit: Path) -> None:
                         .ignoresSafeArea()
                 }
             }
-            .overlay { field }""", app)
+""" + field_overlay, app)
         # Add a second clip around the *whole* stage, not just its WKWebView.
         # This also masks SwiftUI reader/cover overlays, without any border.
         if not modern_ui:
@@ -450,12 +454,19 @@ def apply(repo: Path, kit: Path) -> None:
             # Keep the optional Arc raised-card geometry and native colours
             # when no site palette exists; never paint a white active card
             # over an adaptive dark or coloured sidebar.
-            s = one(s,
-                'isArc ? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92))',
-                'isArc ? (adaptive?.active ?? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92)))', side)
-            s = one(s,
-                'isArc ? (scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045))',
-                'isArc ? (adaptive?.hover ?? (scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045)))', side)
+            # 1.0.31 moves both native row colours into Greys helpers.
+            live_fill = 'greys.sidebarRowLive(arc: isArc, dark: scheme == .dark)'
+            hover_fill = 'greys.sidebarRowHover(arc: isArc, dark: scheme == .dark)'
+            if live_fill in s:
+                s = one(s, live_fill, '(adaptive?.active ?? ' + live_fill + ')', side)
+                s = one(s, hover_fill, 'adaptive?.hover ?? ' + hover_fill, side)
+            else:
+                s = one(s,
+                    'isArc ? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92))',
+                    'isArc ? (adaptive?.active ?? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92)))', side)
+                s = one(s,
+                    'isArc ? (scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045))',
+                    'isArc ? (adaptive?.hover ?? (scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045)))', side)
         elif modern_ui:
             s = one(s,
                 '''    private var ink: Color {
@@ -887,7 +898,7 @@ struct Omnibox: View {
         target = root / name
         if not target.is_file() or target.read_text(encoding='utf8') != content:
             target.write_text(content, encoding='utf8')
-    print('Applied Search Adaptive Chrome v0.12.0 (9 integration files + 2 modules).')
+    print('Applied Search Adaptive Chrome v0.12.1 (9 integration files + 2 modules).')
     print('Enable before launch: defaults write com.officecommun.search adaptive.chrome.enabled -bool true')
 
 
