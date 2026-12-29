@@ -461,6 +461,23 @@ def arc_upstream_fixture():
     return newer
 
 
+def swipe_upstream_fixture():
+    """Search 1.0.31 moves the field with space swipes and centralizes row fills."""
+    newer = arc_upstream_fixture()
+    newer['App.swift'] = newer['App.swift'].replace(
+        '.overlay { field }', '.overlay { SwipeSided(side: browser.aheadDrawn) { _ in field } }')
+    newer['Side.swift'] = newer['Side.swift'].replace(
+        '''Rectangle().fill(liquid ? Color.clear
+                                 : isArc ? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92))
+                                 : greys.bold ? Palette.ground : greys.wash)''',
+        'Rectangle().fill(liquid ? Color.clear : greys.sidebarRowLive(arc: isArc, dark: scheme == .dark))'
+    ).replace(
+        '.fill(isArc ? (scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045)) : greys.hover)',
+        '.fill(greys.sidebarRowHover(arc: isArc, dark: scheme == .dark))'
+    )
+    return newer
+
+
 def write_fixture(root, fixture=SOURCES):
     src = root/'Sources'/'Search'
     src.mkdir(parents=True)
@@ -495,7 +512,7 @@ def check():
         assert 'Greys(wash: active, hover: hover, tile: tile, pinLive: pin)' in first['AdaptiveChrome.swift'].decode()
         assert 'washOnTile: active' not in first['AdaptiveChrome.swift'].decode()
         assert 'shade: AdaptiveChrome.parse(shade)' in first['Tab.swift'].decode()
-        assert 'Search Adaptive v0.12.0' in first['Tab.swift'].decode()
+        assert 'Search Adaptive v0.12.1' in first['Tab.swift'].decode()
         assert 'AdaptiveSettingsPanel(browser: browser)' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveSettingsPanel(browser: browser) }' in first['Settings.swift'].decode()
         assert 'Card { AdaptiveUpdateSettingsPanel() }' in first['Settings.swift'].decode()
@@ -653,6 +670,23 @@ def check():
         apply(repo, KIT)
         assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
 
+    # 1.0.31: keep the swipe wrapper and the original native fill fallback.
+    with TemporaryDirectory() as t:
+        repo=Path(t)/'repo'
+        src=write_fixture(repo, swipe_upstream_fixture())
+        apply(repo, KIT)
+        first={p.name:p.read_bytes() for p in src.glob('*.swift')}
+        app=first['App.swift'].decode()
+        side=first['Side.swift'].decode()
+        overlay='.overlay { SwipeSided(side: browser.aheadDrawn) { _ in field } }'
+        assert app.count(overlay) == 1
+        assert app.index('AdaptiveChromeTopShade') < app.index(overlay) < app.index('.overlay { panels }')
+        assert 'private var adaptiveWindowScreenEvents: some View' in app
+        assert 'liquid ? Color.clear : (adaptive?.active ?? greys.sidebarRowLive(arc: isArc, dark: scheme == .dark))' in side
+        assert '.fill(adaptive?.hover ?? greys.sidebarRowHover(arc: isArc, dark: scheme == .dark))' in side
+        apply(repo, KIT)
+        assert first=={p.name:p.read_bytes() for p in src.glob('*.swift')}
+
     with TemporaryDirectory() as t:
         repo=Path(t)/'repo'
         src=write_fixture(repo)
@@ -663,6 +697,6 @@ def check():
         else:raise AssertionError('Broken upstream anchor did not fail')
         after={p.name:p.read_bytes() for p in src.glob('*.swift')}
         assert before==after,'Partially wrote sources before failing'
-    print('PASS: legacy, November, Search 1.0.26, 1.0.28 and 1.0.30 anchors, repeatable patch, fail-closed drift handling')
+    print('PASS: legacy, November, Search 1.0.26, 1.0.28, 1.0.30 and 1.0.31 anchors, repeatable patch, fail-closed drift handling')
 
 if __name__=='__main__':check()

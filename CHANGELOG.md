@@ -1,5 +1,12 @@
 # Search Adaptive Kit — Changelog
 
+## v0.12.1 — Search 1.0.31 compatibility
+
+- Pin the official release tag v1.0.31 (`db6d8b7879d949c814ce8619a8ad3f1e125e97f2`, December 28, 2026).
+- Preserve the new swipe-aware search field overlay; keep the adaptive chrome shade beneath it without breaking the native gesture.
+- Use the adaptive active and hover row fills with Search's new sidebar Greys helpers, retaining the native fallback and glass policy.
+- Retain the native-build type boundaries and the previous per-tab palette, updater and blank-tab fixes; extend the regression fixture.
+
 ## v0.12.0 — Search 1.0.30 compatibility
 
 - Pin the official release tag v1.0.30 (`da77e7424f61bd56fe908bc0b00d6252b0d87868`, December 21, 2026), including upstream's signed-feed key changes.
